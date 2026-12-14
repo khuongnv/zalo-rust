@@ -250,7 +250,7 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
     };
 
     let display_name = if me_name.trim().is_empty() {
-        "Zalux".to_string()
+        "Zalo Rust".to_string()
     } else {
         me_name.clone()
     };

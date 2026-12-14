@@ -80,12 +80,12 @@ fn unix_socket_path() -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         let p = std::path::PathBuf::from(dir);
         if p.is_dir() {
-            return p.join("zalux-r.sock");
+            return p.join("zalo-rust.sock");
         }
     }
     let dir = super::window_state::shell_data_dir();
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("zalux-r.sock")
+    dir.join("zalo-rust.sock")
 }
 
 #[cfg(unix)]
@@ -102,7 +102,7 @@ fn acquire_unix() -> Option<InstanceGuard> {
         let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
         let _ = stream.write_all(b"SHOW\n");
         let _ = stream.flush();
-        info!("[single-instance] Đã gửi tín hiệu kích hoạt tới tiến trình Zalux đang chạy");
+        info!("[single-instance] Đã gửi tín hiệu kích hoạt tới tiến trình Zalo Rust đang chạy");
         return None;
     }
 
@@ -120,7 +120,7 @@ fn acquire_unix() -> Option<InstanceGuard> {
     let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
 
     std::thread::Builder::new()
-        .name("zalux-single-instance".into())
+        .name("zalo-rust-single-instance".into())
         .spawn(move || {
             for incoming in listener.incoming() {
                 let Ok(mut stream) = incoming else {
@@ -157,8 +157,8 @@ fn acquire_windows() -> Option<InstanceGuard> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    let mutex_name = to_wide("Local\\ZaluxSingleInstanceMutex_v1");
-    let event_name = to_wide("Local\\ZaluxShowMainEvent_v1");
+    let mutex_name = to_wide("Local\\ZaloRustSingleInstanceMutex_v1");
+    let event_name = to_wide("Local\\ZaloRustShowMainEvent_v1");
 
     let mutex = unsafe { CreateMutexW(ptr::null(), 1, mutex_name.as_ptr()) };
     if mutex.is_null() {
@@ -181,7 +181,7 @@ fn acquire_windows() -> Option<InstanceGuard> {
         unsafe {
             let _ = CloseHandle(mutex);
         }
-        info!("[single-instance] Đã kích hoạt cửa sổ Zalux đang chạy sẵn");
+        info!("[single-instance] Đã kích hoạt cửa sổ Zalo Rust đang chạy sẵn");
         return None;
     }
 
@@ -189,7 +189,7 @@ fn acquire_windows() -> Option<InstanceGuard> {
     if !event.is_null() {
         let ev_raw = event as usize;
         let _ = std::thread::Builder::new()
-            .name("zalux-single-instance".into())
+            .name("zalo-rust-single-instance".into())
             .spawn(move || loop {
                 let r = unsafe { WaitForSingleObject(ev_raw as _, INFINITE) };
                 if r == WAIT_OBJECT_0 {

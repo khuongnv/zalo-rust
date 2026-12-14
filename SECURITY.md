@@ -4,9 +4,9 @@
 
 Các bản vá bảo mật luôn được ưu tiên cho phiên bản phát hành mới nhất trên [GitHub Releases](https://github.com/todo-laterx/zalux-r/releases).
 
-## Nguyên tắc bảo vệ dữ liệu của Zalux
+## Nguyên tắc bảo vệ dữ liệu của Zalo Rust
 
-- **Không gửi dữ liệu về máy chủ bên thứ ba:** Zalux chỉ kết nối trực tiếp tới hạ tầng Zalo của người dùng và GitHub Releases (khi kiểm tra/tải bản cập nhật).
+- **Không gửi dữ liệu về máy chủ bên thứ ba:** Zalo Rust chỉ kết nối trực tiếp tới hạ tầng Zalo của người dùng và GitHub Releases (khi kiểm tra/tải bản cập nhật).
 - **Mã hoá tại chỗ:** Khoá phiên đăng nhập và cookie được bảo vệ bằng Envelope Encryption (khoá chủ lưu trong OS Keyring → HKDF-SHA256 → AES-256-GCM); cơ sở dữ liệu tin nhắn cục bộ được mã hoá bằng SQLCipher AES-256.
 - **Xác thực cập nhật:** Trình tự cập nhật chỉ chấp nhận tải qua HTTPS từ `github.com/todo-laterx/zalux-r/releases/` (và host release-asset chính thức của GitHub), kiểm tra mã băm SHA-256 và chữ ký số Ed25519 khi khoá công khai được nhúng trong bản phát hành.
 
@@ -16,6 +16,6 @@ Nếu bạn phát hiện lỗ hổng liên quan tới rò rỉ phiên đăng nh�
 
 Hãy báo riêng qua một trong hai cách:
 1. Mở **Private Vulnerability Report** ngay trong tab **Security → Advisories** trên GitHub của repo này.
-2. Mô tả rõ phiên bản Zalux, hệ điều hành, các bước tái hiện và tác động dự kiến.
+2. Mô tả rõ phiên bản Zalo Rust, hệ điều hành, các bước tái hiện và tác động dự kiến.
 
 Mọi báo cáo hợp lệ sẽ được phản hồi và ưu tiên khắc phục sớm nhất có thể.

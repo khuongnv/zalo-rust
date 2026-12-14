@@ -1387,8 +1387,8 @@ impl SettingsModalView {
                 ),
                 t(
                     lang,
-                    "Vẫn bắn thông báo khi Zalux đang hiện phía trước",
-                    "Send alerts even when Zalux is in foreground",
+                    "Vẫn bắn thông báo khi Zalo Rust đang hiện phía trước",
+                    "Send alerts even when Zalo Rust is in foreground",
                 ),
                 cfg.notify_when_focused,
                 !cfg.notifications,
@@ -1723,8 +1723,8 @@ impl SettingsModalView {
                             .text_color(pal.text2)
                             .child(t(
                                 lang,
-                                "Các tuỳ chọn này chỉ áp dụng cho Zalux trên máy tính, không đổi cài đặt Zalo điện thoại.",
-                                "These shields apply locally inside Zalux on desktop without modifying your Zalo mobile settings.",
+                                "Các tuỳ chọn này chỉ áp dụng cho Zalo Rust trên máy tính, không đổi cài đặt Zalo điện thoại.",
+                                "These shields apply locally inside Zalo Rust on desktop without modifying your Zalo mobile settings.",
                             )),
                     ),
             )
@@ -2804,7 +2804,7 @@ impl SettingsModalView {
                                             .text_size(px(14.5))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(pal.text)
-                                            .child("Zalux"),
+                                            .child("Zalo Rust"),
                                     )
                                     .child(pill_badge(
                                         format!(
@@ -2969,8 +2969,8 @@ impl SettingsModalView {
                 ),
                 t(
                     lang,
-                    "Tự mở Zalux khi bạn đăng nhập máy tính",
-                    "Launch Zalux automatically when you sign in",
+                    "Tự mở Zalo Rust khi bạn đăng nhập máy tính",
+                    "Launch Zalo Rust automatically when you sign in",
                 ),
                 cfg.autostart,
                 false,
@@ -2991,7 +2991,7 @@ impl SettingsModalView {
                 t(
                     lang,
                     "Tắt tuỳ chọn này để bấm nút X thoát hẳn ứng dụng",
-                    "Turn off to quit Zalux completely when closing the window",
+                    "Turn off to quit Zalo Rust completely when closing the window",
                 ),
                 cfg.minimize_to_tray,
                 false,
@@ -3118,8 +3118,8 @@ impl SettingsModalView {
                     .text_center()
                     .child(t(
                         lang,
-                        "Zalux là dự án độc lập, không liên kết với VNG / Zalo.",
-                        "Zalux is an independent project, not affiliated with VNG / Zalo.",
+                        "Zalo Rust là dự án độc lập, không liên kết với VNG / Zalo.",
+                        "Zalo Rust is an independent project, not affiliated with VNG / Zalo.",
                     )),
             );
 
@@ -3770,7 +3770,7 @@ impl Render for SettingsModalView {
                             .text_size(px(15.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(pal.text)
-                            .child(t(lang, "Thiết lập Zalux", "Zalux Settings")),
+                            .child(t(lang, "Thiết lập Zalo Rust", "Zalo Rust Settings")),
                     ),
             )
             .child(

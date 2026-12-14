@@ -6,12 +6,12 @@ members = [
 ]
 
 [package]
-name = "zalux-r"
+name = "zalo-rust"
 version = "1.1.0"
 edition = "2021"
-description = "Zalux Rush - native desktop client for Zalo"
+description = "Zalo Rust - native desktop client for Zalo"
 license = "GPL-3.0-only"
-authors = ["Zalux Contributors"]
+authors = ["Zalo Rust Contributors"]
 repository = "https://github.com/todo-laterx/zalux-r"
 
 [dependencies]
@@ -69,29 +69,29 @@ windows-sys = { version = "0.61", features = [
 embed-resource = "3.0"
 
 [package.metadata.deb]
-name = "zalux-r"
-maintainer = "Zalux Contributors"
+name = "zalo-rust"
+maintainer = "Zalo Rust Contributors"
 section = "net"
 priority = "optional"
 depends = "$auto, libvulkan1, libwayland-client0, libxkbcommon0"
 recommends = "ffmpeg"
 extended-description = """\
-Zalux Rush is a native GPU-accelerated Rust desktop client for Zalo built with GPUI, \
+Zalo Rust is a native GPU-accelerated Rust desktop client for Zalo built with GPUI, \
 supporting smooth native rendering, 1-1 & group audio/video calls, sync-v2 history, \
 ZStyle/RTF messages, interactive polls, and floating incoming call alerts."""
 assets = [
-    ["target/release/zalux-r", "usr/bin/zalux-r", "755"],
-    ["packaging/linux/zalux-r.desktop", "usr/share/applications/zalux-r.desktop", "644"],
-    ["packaging/linux/io.zalux.ZaluxR.metainfo.xml", "usr/share/metainfo/io.zalux.ZaluxR.metainfo.xml", "644"],
-    ["assets/zalux.png", "usr/share/icons/hicolor/256x256/apps/zalux-r.png", "644"],
+    ["target/release/zalo-rust", "usr/bin/zalo-rust", "755"],
+    ["packaging/linux/zalo-rust.desktop", "usr/share/applications/zalo-rust.desktop", "644"],
+    ["packaging/linux/io.zalorust.ZaloRust.metainfo.xml", "usr/share/metainfo/io.zalorust.ZaloRust.metainfo.xml", "644"],
+    ["assets/zalo-rust.png", "usr/share/icons/hicolor/256x256/apps/zalo-rust.png", "644"],
 ]
 
 [package.metadata.generate-rpm]
 assets = [
-    { source = "target/release/zalux-r", dest = "/usr/bin/zalux-r", mode = "755" },
-    { source = "packaging/linux/zalux-r.desktop", dest = "/usr/share/applications/zalux-r.desktop", mode = "644" },
-    { source = "packaging/linux/io.zalux.ZaluxR.metainfo.xml", dest = "/usr/share/metainfo/io.zalux.ZaluxR.metainfo.xml", mode = "644" },
-    { source = "assets/zalux.png", dest = "/usr/share/icons/hicolor/256x256/apps/zalux-r.png", mode = "644" },
+    { source = "target/release/zalo-rust", dest = "/usr/bin/zalo-rust", mode = "755" },
+    { source = "packaging/linux/zalo-rust.desktop", dest = "/usr/share/applications/zalo-rust.desktop", mode = "644" },
+    { source = "packaging/linux/io.zalorust.ZaloRust.metainfo.xml", dest = "/usr/share/metainfo/io.zalorust.ZaloRust.metainfo.xml", mode = "644" },
+    { source = "assets/zalo-rust.png", dest = "/usr/share/icons/hicolor/256x256/apps/zalo-rust.png", mode = "644" },
 ]
 
 [package.metadata.generate-rpm.requires]

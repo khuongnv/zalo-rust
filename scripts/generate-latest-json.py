@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate latest.json + SHA256SUMS.txt for Zalux Rush auto-updater.
+"""Generate latest.json + SHA256SUMS.txt for Zalo Rust auto-updater.
 
 Usage:
     python3 scripts/generate-latest-json.py \

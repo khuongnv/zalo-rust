@@ -203,8 +203,8 @@ context.modules = [
         audio.channels = 1
         audio.position = [ MONO ]
         capture.props  = { node.name = "@TAG@.capture" node.passive = true node.force-quantum = 256 @MIC@ }
-        source.props   = { node.name = "@TAG@_source" node.description = "Zalux call microphone (AEC)" node.force-quantum = 256 priority.session = 0 priority.driver = 0 }
-        sink.props     = { node.name = "@TAG@_sink" node.description = "Zalux call speaker (AEC reference)" node.force-quantum = 256 priority.session = 0 priority.driver = 0 }
+        source.props   = { node.name = "@TAG@_source" node.description = "Zalo Rust call microphone (AEC)" node.force-quantum = 256 priority.session = 0 priority.driver = 0 }
+        sink.props     = { node.name = "@TAG@_sink" node.description = "Zalo Rust call speaker (AEC reference)" node.force-quantum = 256 priority.session = 0 priority.driver = 0 }
         playback.props = { node.name = "@TAG@.playback" node.passive = true node.force-quantum = 256 @SPEAKER@ }
       }
     }

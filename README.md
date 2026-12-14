@@ -49,7 +49,7 @@ cargo run
 cargo check
 cargo test
 cargo test -p zalo-app
-cargo clippy --bin zalux-r -- -D clippy::correctness -D clippy::let_underscore_future
+cargo clippy --bin zalo-rust -- -D clippy::correctness -D clippy::let_underscore_future
 ```
 
 Xem chi tiết thư viện hệ thống và hướng dẫn đóng gói từng nền tảng tại [docs/PACKAGING.md](docs/PACKAGING.md).

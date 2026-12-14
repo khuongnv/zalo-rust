@@ -21,14 +21,22 @@ use super::window_state::{self, sanitize_file_name, ShellSettings};
 
 pub const PLACEHOLDER_FILE: &str = "noti-default.wav";
 
-/// Thư mục âm thanh theo chuẩn dữ liệu XDG của ứng dụng (`zalux`, cho phép
-/// lại được; cho phép override bằng env cho test).
+/// Thư mục âm thanh theo chuẩn dữ liệu XDG của ứng dụng (`zalo-rust`, fallback `zalux` cũ nếu đã có).
 pub fn sounds_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("ZALUX_SOUNDS_DIR") {
         if !dir.trim().is_empty() {
             return PathBuf::from(dir);
         }
     }
+    let pick_dir = |base: PathBuf| -> PathBuf {
+        let modern = base.join("zalo-rust").join("sounds");
+        let legacy = base.join("zalux").join("sounds");
+        if !modern.is_dir() && legacy.is_dir() {
+            legacy
+        } else {
+            modern
+        }
+    };
     #[cfg(target_os = "windows")]
     {
         if let Some(p) = std::env::var_os("APPDATA")
@@ -36,22 +44,22 @@ pub fn sounds_dir() -> PathBuf {
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
         {
-            return p.join("zalux").join("sounds");
+            return pick_dir(p);
         }
     }
     #[cfg(target_os = "macos")]
     {
-        return dirs_home()
-            .join("Library")
-            .join("Application Support")
-            .join("zalux")
-            .join("sounds");
+        return pick_dir(
+            dirs_home()
+                .join("Library")
+                .join("Application Support"),
+        );
     }
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| dirs_home().join(".local").join("share"));
-    base.join("zalux").join("sounds")
+    pick_dir(base)
 }
 
 /// Thư mục cấu hình người dùng của ứng dụng (hỗ trợ ghi đè qua biến môi trường khi test).

@@ -1,4 +1,4 @@
-//! Zalux Rush — Native 120Hz GPU-accelerated Zalo desktop client (GPUI + zalo-core/zalo-app).
+//! Zalo Rust — Native 120Hz GPU-accelerated Zalo desktop client (GPUI + zalo-core/zalo-app).
 #![cfg_attr(
     all(target_os = "windows", not(debug_assertions)),
     windows_subsystem = "windows"
@@ -73,9 +73,9 @@ fn open_main_window(
         WindowBounds::Windowed(bounds)
     };
     let initial_title = if logged_in && !me_name.is_empty() {
-        format!("Zalux - {me_name}")
+        format!("Zalo Rust - {me_name}")
     } else {
-        "Zalux".to_string()
+        "Zalo Rust".to_string()
     };
 
     let opts = WindowOptions {
@@ -88,7 +88,7 @@ fn open_main_window(
         show: !selftest::is_headless_self_test(),
         is_resizable: true,
         is_minimizable: true,
-        app_id: Some("zalux-r".to_string()),
+        app_id: Some("zalo-rust".to_string()),
         window_min_size: Some(size(px(boot_win.min_w as f32), px(boot_win.min_h as f32))),
         window_decorations: Some(WindowDecorations::Server),
         icon,
@@ -258,7 +258,7 @@ fn configure_safe_stdio_log() {
         });
 
     if let Some(mut file) = target_file {
-        let _ = writeln!(file, "\n--- zalux-r start pid={} ---", std::process::id());
+        let _ = writeln!(file, "\n--- zalo-rust start pid={} ---", std::process::id());
         let fd = file.as_raw_fd();
         unsafe {
             let _ = dup2(fd, 1);
@@ -352,7 +352,7 @@ fn main() {
     system::SystemManager::install(api::events_tx());
 
     let boot_win = system::startup_window_plan();
-    let app_icon = image::load_from_memory(include_bytes!("../assets/zalux.png"))
+    let app_icon = image::load_from_memory(include_bytes!("../assets/zalo-rust.png"))
         .ok()
         .map(|im| Arc::new(im.to_rgba8()));
 
@@ -417,10 +417,10 @@ fn main() {
                 KeyBinding::new("cmd-w", CloseActiveWindow, None),
             ]);
             cx.set_menus(vec![
-                Menu::new("Zalux").items([
+                Menu::new("Zalo Rust").items([
                     MenuItem::action("Settings…", OpenSettings),
                     MenuItem::separator(),
-                    MenuItem::action("Quit Zalux", AppQuit),
+                    MenuItem::action("Quit Zalo Rust", AppQuit),
                 ]),
                 Menu::new("Edit").items([
                     MenuItem::os_action("Undo", gpui_component::input::Undo, OsAction::Undo),

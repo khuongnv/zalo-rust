@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate an Ed25519 keypair for Zalux auto-updater release signing.
+"""Generate an Ed25519 keypair for Zalo Rust auto-updater release signing.
 
 Usage:
     python3 scripts/gen-updater-keys.py
@@ -47,7 +47,7 @@ def main() -> None:
     priv_b64 = base64.b64encode(priv_raw).decode("ascii")
     pub_b64 = base64.b64encode(pub_raw).decode("ascii")
 
-    print("=== Zalux Auto-Updater Ed25519 Keypair ===\n")
+    print("=== Zalo Rust Auto-Updater Ed25519 Keypair ===\n")
     print("Add these two values under GitHub -> Settings -> Secrets and variables -> Actions:\n")
     print(f"UPDATER_SIGNING_KEY={priv_b64}")
     print(f"UPDATER_PUBLIC_KEY={pub_b64}\n")

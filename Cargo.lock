@@ -9310,7 +9310,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zalux-r"
+name = "zalo-rust"
 version = "1.1.0"
 dependencies = [
  "anyhow",

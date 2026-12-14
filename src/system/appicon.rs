@@ -9,16 +9,16 @@
 //! Module này khởi tạo định danh ứng dụng ở phạm vi người dùng (idempotent,
 //! không cần quyền quản trị) theo chuẩn XDG Desktop Entry:
 //!
-//! - `$XDG_DATA_HOME/icons/hicolor/256x256/apps/zalux-r.png` — logo app
-//!   (resize từ `assets/zalux.png` nhúng trong binary);
-//! - `$XDG_DATA_HOME/applications/zalux-r.desktop` — entry `StartupWMClass=
-//!   zalux-r`, trùng binary name (WM_CLASS/app_id GTK lấy từ prgname) → cả X11
+//! - `$XDG_DATA_HOME/icons/hicolor/256x256/apps/zalo-rust.png` — logo app
+//!   (resize từ `assets/zalo-rust.png` nhúng trong binary);
+//! - `$XDG_DATA_HOME/applications/zalo-rust.desktop` — entry `StartupWMClass=
+//!   zalo-rust`, trùng binary name (WM_CLASS/app_id GTK lấy từ prgname) → cả X11
 //!   (WM_CLASS) lẫn Wayland (app_id) match đúng app.
 //!
 //! Quản lý state:
 //! - file **thiếu** → ghi mới;
-//! - file do Zalux-R ghi (mang dòng marker đầu file) → **ghi lại** (cập nhật
-//!   `Exec` sau khi đổi chỗ binary);
+//! - file do Zalo Rust ghi (mang dòng marker đầu file / hash quản lý) → **ghi lại**
+//!   (cập nhật `Exec` sau khi đổi chỗ binary hoặc cập nhật icon theo phiên bản mới);
 //! - file có sẵn **không** mang marker (user/tự cài) → giữ nguyên tuyệt đối.
 //!
 //! Tắt hẳn bằng `ZALUX_NO_DESKTOP_INSTALL=1`.
@@ -27,13 +27,16 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Trùng `DESKTOP_ID` của dock_badge — desktop id mà Unity LauncherEntry dùng.
-pub const APP_ID: &str = "zalux-r";
+pub const APP_ID: &str = "zalo-rust";
 /// Dòng marker đánh dấu file do module này ghi (được phép ghi lại).
-pub const MANAGED_MARKER: &str = "# Managed by Zalux-R";
+pub const MANAGED_MARKER: &str = "# Managed by Zalo Rust";
 /// Cỡ icon cài vào hicolor (GNOME/KDE upscale đẹp, downscale chuẩn).
 pub const ICON_SIZE: u32 = 256;
 /// Env tắt cài đặt identity.
 pub const OPT_OUT_ENV: &str = "ZALUX_NO_DESKTOP_INSTALL";
+/// SHA-256 của icon `assets/zalux.png` (512×512) cũ để tự nâng cấp nếu có mặt.
+const LEGACY_ICON_SHA256: &str =
+    "7f32973cf2f83047a79bb91fd9f9ec9a5963d7730cacbee47c17bdb24c82dc65";
 
 /// XDG data dir từ env — thuần để test. `XDG_DATA_HOME` phải absolute mới
 /// tính (spec XDG); thiếu/rớt → `$HOME/.local/share`; không HOME → None.
@@ -82,15 +85,15 @@ fn quote_exec(exe: &str) -> String {
 }
 
 /// Nội dung desktop entry. `StartupWMClass` + id trùng binary name
-/// (`zalux-r`) nên WM_CLASS X11 / app_id Wayland (từ prgname GTK) match ngay.
+/// (`zalo-rust`) nên WM_CLASS X11 / app_id Wayland (từ prgname GTK) match ngay.
 pub fn desktop_entry(exe: &str) -> String {
     format!(
         "{MANAGED_MARKER} — ghi lại mỗi lần chạy; xoá file này để tắt.\n\
 [Desktop Entry]\n\
 Type=Application\n\
-Name=Zalux\n\
+Name=Zalo Rust\n\
 GenericName=Zalo Client\n\
-Comment=Nhắn tin Zalo trên Linux (Zalux-R)\n\
+Comment=Nhắn tin Zalo trên Linux (Zalo Rust)\n\
 Exec={}\n\
 Icon={APP_ID}\n\
 Terminal=false\n\
@@ -101,19 +104,55 @@ StartupNotify=true\n",
     )
 }
 
+fn icon_hash_marker_path(data_dir: &Path) -> PathBuf {
+    data_dir
+        .join("me.zalo.lite.unofficial")
+        .join(".managed-appicon.sha256")
+}
+
 /// Cài identity vào `data_dir`. Lỗi I/O decode/ghi chỉ trả Err — caller log,
 /// app phải vẫn chạy (badge chỉ mất, không chặn shell).
 pub fn install_into(data_dir: &Path, exe: &str, icon_png: &[u8]) -> io::Result<()> {
     let (icon_path, entry_path) = identity_paths(data_dir);
 
-    // 1) Icon hicolor — chỉ ghi khi chưa có (không đè icon user đã đổi).
-    if !icon_path.exists() {
-        let resized = resize_png(icon_png, ICON_SIZE)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    // 1) Icon hicolor — ghi mới hoặc cập nhật khi icon hiện tại do app quản lý
+    //    (khớp marker SHA-256 hoặc legacy hash); giữ nguyên nếu user tự đổi thủ công.
+    let resized = resize_png(icon_png, ICON_SIZE)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    let new_hash = super::updater::sha256_hex(&resized);
+    let marker_path = icon_hash_marker_path(data_dir);
+    let should_write_icon = if !icon_path.exists() {
+        true
+    } else if let Ok(existing_bytes) = std::fs::read(&icon_path) {
+        let existing_hash = super::updater::sha256_hex(&existing_bytes);
+        if existing_hash == new_hash {
+            false
+        } else {
+            let recorded = std::fs::read_to_string(&marker_path)
+                .ok()
+                .map(|s| s.trim().to_string());
+            existing_hash == LEGACY_ICON_SHA256 || recorded.as_deref() == Some(existing_hash.as_str())
+        }
+    } else {
+        false
+    };
+    if should_write_icon {
         if let Some(parent) = icon_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(&icon_path, resized)?;
+        std::fs::write(&icon_path, &resized)?;
+        if let Some(parent) = marker_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&marker_path, &new_hash);
+    }
+
+    // Dọn desktop entry cũ do Zalux-R tạo (nếu có dòng marker quản lý) để tránh trùng launcher.
+    let legacy_entry = data_dir.join("applications").join("zalux-r.desktop");
+    if let Ok(legacy_text) = std::fs::read_to_string(&legacy_entry) {
+        if legacy_text.starts_with("# Managed by Zalux-R") {
+            let _ = std::fs::remove_file(&legacy_entry);
+        }
     }
 
     // 2) Desktop entry — thiếu → ghi; có marker (file do ta ghi) → ghi lại để
@@ -169,7 +208,7 @@ pub fn ensure_installed() {
             .ok()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_else(|| APP_ID.to_string());
-        match install_into(&data_dir, &exe, include_bytes!("../../assets/zalux.png")) {
+        match install_into(&data_dir, &exe, include_bytes!("../../assets/zalo-rust.png")) {
             Ok(()) => {
                 let (_, entry) = identity_paths(&data_dir);
                 info!("[shell] appicon: identity sẵn sàng ({})", entry.display());
@@ -227,15 +266,15 @@ mod tests {
         let (icon, entry) = identity_paths(&base);
         assert_eq!(
             icon,
-            PathBuf::from("/xdg/icons/hicolor/256x256/apps/zalux-r.png")
+            PathBuf::from("/xdg/icons/hicolor/256x256/apps/zalo-rust.png")
         );
-        assert_eq!(entry, PathBuf::from("/xdg/applications/zalux-r.desktop"));
+        assert_eq!(entry, PathBuf::from("/xdg/applications/zalo-rust.desktop"));
     }
 
     /// Appicon size: resize PNG nhúng đúng 256×256, PNG hợp lệ, không rỗng.
     #[test]
     fn icon_resizes_to_hicolor_size() {
-        let bytes = resize_png(include_bytes!("../../assets/zalux.png"), ICON_SIZE).unwrap();
+        let bytes = resize_png(include_bytes!("../../assets/zalo-rust.png"), ICON_SIZE).unwrap();
         assert!(bytes.len() > 32);
         let img = image::load_from_memory(&bytes).unwrap();
         assert_eq!((img.width(), img.height()), (ICON_SIZE, ICON_SIZE));
@@ -244,19 +283,20 @@ mod tests {
 
     #[test]
     fn desktop_entry_declares_identity() {
-        let text = desktop_entry("/usr/local/bin/zalux-r");
+        let text = desktop_entry("/usr/local/bin/zalo-rust");
         assert!(text.starts_with(MANAGED_MARKER), "marker phải là dòng đầu");
         assert!(text.contains("[Desktop Entry]"));
-        assert!(text.contains("Exec=/usr/local/bin/zalux-r"));
-        assert!(text.contains("Icon=zalux-r"));
-        assert!(text.contains("StartupWMClass=zalux-r"));
+        assert!(text.contains("Name=Zalo Rust"));
+        assert!(text.contains("Exec=/usr/local/bin/zalo-rust"));
+        assert!(text.contains("Icon=zalo-rust"));
+        assert!(text.contains("StartupWMClass=zalo-rust"));
         assert!(text.contains("Type=Application"));
         assert!(text.contains("Terminal=false"));
     }
 
     #[test]
     fn exec_with_spaces_is_quoted() {
-        assert_eq!(quote_exec("/opt/my app/zalux-r"), "\"/opt/my app/zalux-r\"");
+        assert_eq!(quote_exec("/opt/my app/zalo-rust"), "\"/opt/my app/zalo-rust\"");
         assert_eq!(quote_exec("/plain/path"), "/plain/path");
         assert_eq!(quote_exec(""), "\"\"");
     }
@@ -264,22 +304,22 @@ mod tests {
     #[test]
     fn install_creates_both_files_idempotent() {
         let dir = temp_dir("fresh");
-        let png = include_bytes!("../../assets/zalux.png");
-        install_into(&dir, "/bin/zalux-r", png).unwrap();
+        let png = include_bytes!("../../assets/zalo-rust.png");
+        install_into(&dir, "/bin/zalo-rust", png).unwrap();
         let (icon, entry) = identity_paths(&dir);
         assert!(icon.exists());
         assert!(entry.exists());
         let first = std::fs::read_to_string(&entry).unwrap();
-        assert_eq!(first, desktop_entry("/bin/zalux-r"));
+        assert_eq!(first, desktop_entry("/bin/zalo-rust"));
 
         // Chạy lại cùng Exec → file không đổi (idempotent).
-        install_into(&dir, "/bin/zalux-r", png).unwrap();
+        install_into(&dir, "/bin/zalo-rust", png).unwrap();
         assert_eq!(std::fs::read_to_string(&entry).unwrap(), first);
 
         // Đổi chỗ binary + file mang marker → ghi lại đúng Exec mới.
-        install_into(&dir, "/new/place/zalux-r", png).unwrap();
+        install_into(&dir, "/new/place/zalo-rust", png).unwrap();
         let second = std::fs::read_to_string(&entry).unwrap();
-        assert!(second.contains("Exec=/new/place/zalux-r"));
+        assert!(second.contains("Exec=/new/place/zalo-rust"));
         assert!(second.starts_with(MANAGED_MARKER));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -293,8 +333,8 @@ mod tests {
         std::fs::write(&entry, "[Desktop Entry]\nName=Custom\n").unwrap();
         install_into(
             &dir,
-            "/bin/zalux-r",
-            include_bytes!("../../assets/zalux.png"),
+            "/bin/zalo-rust",
+            include_bytes!("../../assets/zalo-rust.png"),
         )
         .unwrap();
         assert_eq!(
@@ -313,11 +353,29 @@ mod tests {
         std::fs::write(&icon, b"user icon bytes").unwrap();
         install_into(
             &dir,
-            "/bin/zalux-r",
-            include_bytes!("../../assets/zalux.png"),
+            "/bin/zalo-rust",
+            include_bytes!("../../assets/zalo-rust.png"),
         )
         .unwrap();
         assert_eq!(std::fs::read(&icon).unwrap(), b"user icon bytes");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Icon do module này quản lý (khớp marker sha256) phải tự cập nhật khi icon mới đổi.
+    #[test]
+    fn install_updates_managed_icon_when_marker_matches() {
+        let dir = temp_dir("iconupdate");
+        let (icon, _) = identity_paths(&dir);
+        std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
+        let stale_bytes = b"previous-managed-icon";
+        std::fs::write(&icon, stale_bytes).unwrap();
+        let marker = icon_hash_marker_path(&dir);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(&marker, super::super::updater::sha256_hex(stale_bytes)).unwrap();
+
+        let png = include_bytes!("../../assets/zalo-rust.png");
+        install_into(&dir, "/bin/zalo-rust", png).unwrap();
+        assert_ne!(std::fs::read(&icon).unwrap(), stale_bytes);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

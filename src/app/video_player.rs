@@ -603,7 +603,7 @@ fn run_video_decode_loop(
                     playing_ref.store(false, Ordering::SeqCst);
                     s.loading = false;
                     s.error = Some(format!(
-                        "Không tìm thấy ffmpeg (cài ffmpeg vào PATH hoặc đặt cạnh zalux-r): {e}"
+                        "Không tìm thấy ffmpeg (cài ffmpeg vào PATH hoặc đặt cạnh zalo-rust): {e}"
                     ));
                 }
             }

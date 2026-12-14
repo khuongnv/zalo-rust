@@ -724,9 +724,9 @@ impl Render for RootShell {
         }
 
         let title = if logged_in && !me_name.is_empty() {
-            format!("Zalux - {me_name}")
+            format!("Zalo Rust - {me_name}")
         } else {
-            "Zalux".to_string()
+            "Zalo Rust".to_string()
         };
         if title != self.last_window_title {
             self.last_window_title = title.clone();

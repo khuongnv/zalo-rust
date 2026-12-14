@@ -627,7 +627,7 @@ fn device_name() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("USER").ok())
-        .unwrap_or_else(|| "Zalux".into())
+        .unwrap_or_else(|| "Zalo Rust".into())
 }
 
 async fn friend_info_map(core: &AppCore) -> HashMap<String, Friend> {
