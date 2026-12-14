@@ -1,8 +1,9 @@
-//! Bộ tự cập nhật thuần Rust (Phương án 1) cho Zalux đa nền tảng (Linux / Windows / macOS).
+//! Bộ tự cập nhật thuần Rust (Phương án 1) cho Zalo Rust đa nền tảng (Linux / Windows / macOS).
 //!
 //! Quy trình an toàn:
-//! 1. Đọc `latest.json` từ GitHub Releases (`todo-laterx/zalux-r`), có fallback nhẹ sang
-//!    GitHub Releases API nếu bản phát hành chưa kèm `latest.json`.
+//! 1. Đọc `latest.json` từ GitHub Releases (`khuongnv/zalo-rust`), có fallback sang
+//!    GitHub Releases API (kèm `assets[]`, `digest` hoặc `SHA256SUMS.txt`) nếu bản phát hành
+//!    tự host chưa kèm `latest.json`.
 //! 2. So sánh phiên bản theo chuẩn SemVer (`semver::Version`).
 //! 3. Tải bản đầy đủ cho đúng OS/kiến trúc vào thư mục tạm (`<data_dir>/updates/`) với tiến
 //!    trình streaming và chỉ chấp nhận URL HTTPS thuộc GitHub Releases.
@@ -28,16 +29,16 @@ use sha2::{Digest, Sha256};
 
 use crate::system::window_state;
 
-pub const GITHUB_REPO: &str = "todo-laterx/zalux-r";
-pub const GITHUB_URL: &str = "https://github.com/todo-laterx/zalux-r";
-pub const RELEASES_URL: &str = "https://github.com/todo-laterx/zalux-r/releases";
-pub const ISSUES_URL: &str = "https://github.com/todo-laterx/zalux-r/issues";
+pub const GITHUB_REPO: &str = "khuongnv/zalo-rust";
+pub const GITHUB_URL: &str = "https://github.com/khuongnv/zalo-rust";
+pub const RELEASES_URL: &str = "https://github.com/khuongnv/zalo-rust/releases";
+pub const ISSUES_URL: &str = "https://github.com/khuongnv/zalo-rust/issues";
 pub const LATEST_MANIFEST_URL: &str =
-    "https://github.com/todo-laterx/zalux-r/releases/latest/download/latest.json";
+    "https://github.com/khuongnv/zalo-rust/releases/latest/download/latest.json";
 pub const LATEST_API_URL: &str =
-    "https://api.github.com/repos/todo-laterx/zalux-r/releases/latest";
+    "https://api.github.com/repos/khuongnv/zalo-rust/releases/latest";
 pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/todo-laterx/zalux-r/releases?per_page=15";
+    "https://api.github.com/repos/khuongnv/zalo-rust/releases?per_page=15";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -193,6 +194,17 @@ struct ManifestPlatform {
 }
 
 #[derive(Debug, Deserialize)]
+struct GithubReleaseAsset {
+    name: String,
+    #[serde(default)]
+    browser_download_url: String,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GithubLatestRelease {
     tag_name: String,
     #[serde(default)]
@@ -207,6 +219,8 @@ struct GithubLatestRelease {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    assets: Vec<GithubReleaseAsset>,
 }
 
 /// Khóa platform tương ứng trong `latest.json` của GitHub Releases.
@@ -632,7 +646,121 @@ fn effective_manifest_url() -> String {
     LATEST_MANIFEST_URL.to_string()
 }
 
-/// Kiểm tra phiên bản mới từ `latest.json` (fallback nhẹ sang GitHub Releases API khi 404).
+fn parse_sha256_digest(raw: &str) -> Option<String> {
+    let hex = raw.trim().strip_prefix("sha256:").unwrap_or(raw.trim());
+    if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn find_sha256_in_sums(sums_text: &str, filename: &str) -> Option<String> {
+    for line in sums_text.lines() {
+        let trimmed = line.trim();
+        let Some((digest_part, file_part)) = trimmed.split_once(char::is_whitespace) else {
+            continue;
+        };
+        let target_name = file_part.trim().trim_start_matches('*');
+        if target_name == filename {
+            if let Some(valid) = parse_sha256_digest(digest_part) {
+                return Some(valid);
+            }
+        }
+    }
+    None
+}
+
+fn match_asset_for_platform<'a>(
+    assets: &'a [GithubReleaseAsset],
+    platform_key: &str,
+) -> Option<&'a GithubReleaseAsset> {
+    let is_arm64 = |low: &str| low.contains("aarch64") || low.contains("arm64");
+    match platform_key {
+        "linux-x86_64-appimage" => assets.iter().find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.ends_with(".appimage") && !is_arm64(&low)
+        }),
+        "linux-aarch64-appimage" => assets.iter().find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.ends_with(".appimage") && is_arm64(&low)
+        }),
+        "windows-x86_64-zip" => assets
+            .iter()
+            .find(|a| {
+                let low = a.name.to_ascii_lowercase();
+                low.contains("windows") && low.ends_with(".zip") && !is_arm64(&low)
+            })
+            .or_else(|| {
+                assets.iter().find(|a| {
+                    let low = a.name.to_ascii_lowercase();
+                    low.ends_with(".exe") && !low.contains("setup") && !is_arm64(&low)
+                })
+            }),
+        "windows-aarch64-zip" => assets.iter().find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.contains("windows") && low.ends_with(".zip") && is_arm64(&low)
+        }),
+        "macos-aarch64-tar" => assets.iter().find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.ends_with(".app.tar.gz") && is_arm64(&low)
+        }),
+        "macos-x86_64-tar" => assets.iter().find(|a| {
+            let low = a.name.to_ascii_lowercase();
+            low.ends_with(".app.tar.gz") && !is_arm64(&low)
+        }),
+        _ => None,
+    }
+}
+
+fn build_release_from_github_api(
+    gh: GithubLatestRelease,
+    plat_key: &str,
+    sums_body: Option<&str>,
+) -> UpdateRelease {
+    let version = normalize_version(&gh.tag_name).to_string();
+    let release_url = if gh.html_url.trim().is_empty() {
+        format!("{RELEASES_URL}/tag/v{version}")
+    } else {
+        gh.html_url
+    };
+    let gh_body = gh.body.unwrap_or_default();
+    let gh_pub = gh.published_at.unwrap_or_default();
+
+    let (asset_url, sha256, size_bytes) =
+        if let Some(asset) = match_asset_for_platform(&gh.assets, plat_key) {
+            if is_allowed_download_url(&asset.browser_download_url) {
+                let sha = asset
+                    .digest
+                    .as_deref()
+                    .and_then(parse_sha256_digest)
+                    .or_else(|| sums_body.and_then(|s| find_sha256_in_sums(s, &asset.name)));
+                (
+                    Some(asset.browser_download_url.trim().to_string()),
+                    sha,
+                    asset.size,
+                )
+            } else {
+                (None, None, None)
+            }
+        } else {
+            (None, None, None)
+        };
+
+    UpdateRelease {
+        version,
+        notes: compact_release_notes(&gh_body),
+        pub_date: gh_pub,
+        release_url,
+        asset_url,
+        sha256,
+        signature: None,
+        size_bytes,
+        platform_key: plat_key.to_string(),
+    }
+}
+
+/// Kiểm tra phiên bản mới từ `latest.json` (fallback sang GitHub Releases API khi 404).
 pub async fn check_for_updates() -> Result<CheckOutcome, String> {
     let client = build_http_client(Duration::from_secs(15))?;
     let plat_key = current_platform_key();
@@ -676,28 +804,42 @@ pub async fn check_for_updates() -> Result<CheckOutcome, String> {
             .json()
             .await
             .map_err(|e| format!("Lỗi phân tích dữ liệu GitHub Release: {e}"))?;
+        if gh.draft {
+            return Ok(CheckOutcome::UpToDate);
+        }
         let version = normalize_version(&gh.tag_name).to_string();
         if !is_newer_version(CURRENT_VERSION, &version) {
             return Ok(CheckOutcome::UpToDate);
         }
-        let release_url = if gh.html_url.trim().is_empty() {
-            format!("{RELEASES_URL}/tag/v{version}")
-        } else {
-            gh.html_url
-        };
-        let gh_body = gh.body.unwrap_or_default();
-        let gh_pub = gh.published_at.unwrap_or_default();
-        return Ok(CheckOutcome::Available(Box::new(UpdateRelease {
-            version,
-            notes: compact_release_notes(&gh_body),
-            pub_date: gh_pub,
-            release_url,
-            asset_url: None,
-            sha256: None,
-            signature: None,
-            size_bytes: None,
-            platform_key: plat_key.to_string(),
-        })));
+
+        let mut sums_body: Option<String> = None;
+        if let Some(asset) = match_asset_for_platform(&gh.assets, plat_key) {
+            let needs_sums = asset
+                .digest
+                .as_deref()
+                .and_then(parse_sha256_digest)
+                .is_none();
+            if needs_sums {
+                if let Some(sums_asset) = gh
+                    .assets
+                    .iter()
+                    .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+                {
+                    if is_allowed_download_url(&sums_asset.browser_download_url) {
+                        if let Ok(sums_resp) = client.get(&sums_asset.browser_download_url).send().await
+                        {
+                            if sums_resp.status().is_success() {
+                                sums_body = sums_resp.text().await.ok();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return Ok(CheckOutcome::Available(Box::new(
+            build_release_from_github_api(gh, plat_key, sums_body.as_deref()),
+        )));
     }
 
     Err(format!(
@@ -982,6 +1124,39 @@ fn sync_windows_bundle_dir(extract_dir: &Path, install_dir: &Path) -> Result<(),
     Ok(())
 }
 
+#[allow(dead_code)]
+fn find_windows_exe_in_extracted_dir(extract_dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let pick_in = |dir: &Path| -> Option<PathBuf> {
+        let exact = dir.join("zalo-rust.exe");
+        if exact.is_file() {
+            return Some(exact);
+        }
+        fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+            p.is_file()
+                && p.extension().and_then(|x| x.to_str()) == Some("exe")
+                && !matches!(
+                    p.file_name().and_then(|n| n.to_str()),
+                    Some("ffmpeg.exe" | "ffprobe.exe")
+                )
+        })
+    };
+
+    if let Some(exe) = pick_in(extract_dir) {
+        return Some((extract_dir.to_path_buf(), exe));
+    }
+    if let Ok(rd) = fs::read_dir(extract_dir) {
+        for entry in rd.flatten() {
+            let sub = entry.path();
+            if sub.is_dir() {
+                if let Some(exe) = pick_in(&sub) {
+                    return Some((sub, exe));
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "windows")]
 fn extract_windows_exe_from_zip(
     zip_path: &Path,
@@ -1012,21 +1187,11 @@ fn extract_windows_exe_from_zip(
         return Err("Giải nén gói cập nhật Windows thất bại".into());
     }
 
-    let candidate = extract_dir.join("zalo-rust.exe");
-    let found = if candidate.exists() {
-        Some(candidate)
-    } else {
-        fs::read_dir(&extract_dir).ok().and_then(|rd| {
-            rd.flatten()
-                .map(|e| e.path())
-                .find(|p| p.extension().and_then(|x| x.to_str()) == Some("exe"))
-        })
-    };
-    let Some(exe) = found else {
+    let Some((bundle_root, exe)) = find_windows_exe_in_extracted_dir(&extract_dir) else {
         return Err("Không tìm thấy zalo-rust.exe trong gói cập nhật".into());
     };
     fs::copy(&exe, out_exe).map_err(|e| format!("Không thể chép tệp thực thi mới: {e}"))?;
-    if let Err(err) = sync_windows_bundle_dir(&extract_dir, parent) {
+    if let Err(err) = sync_windows_bundle_dir(&bundle_root, parent) {
         tracing::warn!("[updater] Không đồng bộ được bin/ffmpeg khi cập nhật: {err}");
     }
     let _ = fs::remove_dir_all(&extract_dir);
@@ -1113,18 +1278,18 @@ mod tests {
     #[test]
     fn download_url_allowlist_blocks_http_and_untrusted_hosts() {
         assert!(is_allowed_download_url(
-            "https://github.com/todo-laterx/zalux-r/releases/download/v2.0.0/zalux.AppImage"
+            "https://github.com/khuongnv/zalo-rust/releases/download/v2.0.0/zalo-rust.AppImage"
         ));
         assert!(is_allowed_download_url(
             "https://objects.githubusercontent.com/github-production-release-asset/foo"
         ));
         assert!(!is_allowed_download_url(
-            "http://github.com/todo-laterx/zalux-r/releases/download/v2.0.0/zalux.AppImage"
+            "http://github.com/khuongnv/zalo-rust/releases/download/v2.0.0/zalo-rust.AppImage"
         ));
         assert!(!is_allowed_download_url(
             "https://github.com/evil-user/zalux-r/releases/download/v2.0.0/zalux.AppImage"
         ));
-        assert!(!is_allowed_download_url("https://example.com/zalux.AppImage"));
+        assert!(!is_allowed_download_url("https://example.com/zalo-rust.AppImage"));
     }
 
     #[test]
@@ -1153,7 +1318,7 @@ mod tests {
             "pub_date": "2026-12-09T12:00:00Z",
             "platforms": {
                 "linux-x86_64-appimage": {
-                    "url": "https://github.com/todo-laterx/zalux-r/releases/download/v2.1.0/Zalux-2.1.0-x86_64.AppImage",
+                    "url": "https://github.com/khuongnv/zalo-rust/releases/download/v2.1.0/ZaloRust-2.1.0-x86_64.AppImage",
                     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "sig": "AAAA",
                     "size": 25000000
@@ -1170,7 +1335,7 @@ mod tests {
         assert!(missing_plat.asset_url.is_none());
         assert_eq!(
             missing_plat.release_url,
-            "https://github.com/todo-laterx/zalux-r/releases/tag/v2.1.0"
+            "https://github.com/khuongnv/zalo-rust/releases/tag/v2.1.0"
         );
 
         let bad_json = r#"{
@@ -1264,6 +1429,73 @@ mod tests {
         );
         assert_eq!(fs::read(install.join("zalo-rust.png")).unwrap(), b"png-bytes");
         assert_eq!(fs::read(install.join("zalo-rust.ico")).unwrap(), b"new-ico-bytes");
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn github_api_fallback_resolves_asset_and_sha256_from_digest_or_sums() {
+        let raw = r#"{
+            "tag_name": "v1.2.0",
+            "html_url": "https://github.com/khuongnv/zalo-rust/releases/tag/v1.2.0",
+            "body": "- Self-hosted update support",
+            "published_at": "2026-12-14T08:00:00Z",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+                {
+                    "name": "ZaloRust-Setup-x64.exe",
+                    "browser_download_url": "https://github.com/khuongnv/zalo-rust/releases/download/v1.2.0/ZaloRust-Setup-x64.exe",
+                    "size": 45000000
+                },
+                {
+                    "name": "zalo-rust-windows-x64.zip",
+                    "browser_download_url": "https://github.com/khuongnv/zalo-rust/releases/download/v1.2.0/zalo-rust-windows-x64.zip",
+                    "size": 42000000,
+                    "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                }
+            ]
+        }"#;
+        let gh: GithubLatestRelease = serde_json::from_str(raw).unwrap();
+        let rel = build_release_from_github_api(gh, "windows-x86_64-zip", None);
+        assert_eq!(rel.version, "1.2.0");
+        assert_eq!(
+            rel.asset_url.as_deref(),
+            Some("https://github.com/khuongnv/zalo-rust/releases/download/v1.2.0/zalo-rust-windows-x64.zip")
+        );
+        assert_eq!(
+            rel.sha256.as_deref(),
+            Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        );
+
+        let sums = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  zalo-rust-windows-x64.zip\n";
+        let raw_no_digest = raw.replace(
+            r#""digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb""#,
+            r#""digest": null"#,
+        );
+        let gh2: GithubLatestRelease = serde_json::from_str(&raw_no_digest).unwrap();
+        let rel2 = build_release_from_github_api(gh2, "windows-x86_64-zip", Some(sums));
+        assert_eq!(
+            rel2.sha256.as_deref(),
+            Some("cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc")
+        );
+    }
+
+    #[test]
+    fn find_windows_exe_supports_nested_bundle_dir() {
+        let base = std::env::temp_dir().join(format!(
+            "zalo-rust-nested-zip-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&base);
+        let nested = base.join("zalo-rust-windows-x64");
+        fs::create_dir_all(nested.join("bin")).unwrap();
+        fs::write(nested.join("bin/ffmpeg.exe"), b"ff").unwrap();
+        fs::write(nested.join("zalo-rust.exe"), b"app").unwrap();
+
+        let (root, exe) = find_windows_exe_in_extracted_dir(&base).unwrap();
+        assert_eq!(root, nested);
+        assert_eq!(exe, nested.join("zalo-rust.exe"));
 
         let _ = fs::remove_dir_all(&base);
     }

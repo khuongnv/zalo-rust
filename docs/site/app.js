@@ -2,10 +2,10 @@
   "use strict";
 
   const REPO_LATEST_JSON =
-    "https://github.com/todo-laterx/zalux-r/releases/latest/download/latest.json";
+    "https://github.com/khuongnv/zalo-rust/releases/latest/download/latest.json";
   const GITHUB_API_LATEST =
-    "https://api.github.com/repos/todo-laterx/zalux-r/releases/latest";
-  const RELEASES_PAGE = "https://github.com/todo-laterx/zalux-r/releases";
+    "https://api.github.com/repos/khuongnv/zalo-rust/releases/latest";
+  const RELEASES_PAGE = "https://github.com/khuongnv/zalo-rust/releases";
 
   // 6 plateau midpoints along the normalized [0..1] GSAP master timeline (duration 5.75)
   const SLIDE_ANCHORS = [0.0, 0.257, 0.431, 0.605, 0.779, 0.953];

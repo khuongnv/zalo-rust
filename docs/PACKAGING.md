@@ -62,15 +62,22 @@ sudo apt install -y libvulkan-dev libwayland-dev libxkbcommon-dev libxkbcommon-x
 
 ---
 
-## GitHub Actions CI & Auto-Updater Signing
+## Self-Hosted GitHub Releases & Auto-Updater Signing
 
-1. Generate your Ed25519 signing keypair once:
+Zalo Rust phát hành **trực tiếp từ máy build (self-hosted)** lên GitHub Releases, không phụ thuộc GitHub Actions:
+
+1. **(Tuỳ chọn) Tạo khoá ký Ed25519 cục bộ một lần** *(lưu riêng, tuyệt đối không commit private key)*:
    ```bash
    python3 scripts/gen-updater-keys.py
    ```
-2. Add `UPDATER_SIGNING_KEY` and `UPDATER_PUBLIC_KEY` under **GitHub → Settings → Secrets and variables → Actions**.
-3. **Testing while the repository is still Private:**
-   - Go to **Actions → Cross-Platform Release → Run workflow**.
-   - Toggle only the targets you want to test (by default `Linux (.deb + .AppImage)` and `Windows (x64 .zip)` are checked while `macOS` 10×-quota runners are unchecked to conserve private Actions minutes).
-   - Optionally fill `draft_release_tag` (e.g. `v1.0.1-rc1`) to test generating a Draft GitHub Release + `latest.json` + `SHA256SUMS.txt`.
-4. **Official Release:** Push a `v*` tag (e.g. `git tag v1.1.0 && git push origin v1.1.0`) to build all platforms and publish the signed release automatically.
+   Khi muốn ký manifest bằng Ed25519, đặt biến môi trường `ZALUX_UPDATER_PUBKEY` lúc biên dịch và `UPDATER_SIGNING_KEY` lúc chạy `scripts/generate-latest-json.py`.
+2. **Đóng gói & phát hành trên Windows (self-host):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/publish-release.ps1 -Notes "Zalo Rust self-hosted release"
+   ```
+   Script sẽ tự:
+   - Đọc `version` từ `Cargo.toml`, build `cargo build --release --bin zalo-rust` (qua MSVC Developer Environment nếu có).
+   - Đóng gói `dist/release-assets/zalo-rust-windows-x64.zip` (kèm `zalo-rust.exe`, icon và `bin/ffmpeg.exe` + `bin/ffprobe.exe` nếu có trên máy) và `ZaloRust-Setup-x64.exe` (nếu cài sẵn Inno Setup 6).
+   - Sinh `latest.json` và `SHA256SUMS.txt` bằng `scripts/generate-latest-json.py --repo khuongnv/zalo-rust`.
+   - Tạo tag `v<version>` (nếu chưa có), push tag lên `origin` và tải toàn bộ asset lên GitHub Release qua `gh release create` / `gh release upload`.
+3. **Đóng gói trên Linux / macOS:** tạo asset bằng `./scripts/package-linux.sh appimage` hoặc bundle `ZaloRust.app`, đặt vào thư mục `dist/release-assets/`, chạy `scripts/generate-latest-json.py --repo khuongnv/zalo-rust --version <ver> --assets-dir dist/release-assets` rồi tải lên cùng GitHub Release qua `gh release upload`.

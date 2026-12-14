@@ -717,24 +717,29 @@ impl AppCore {
             .await
             .map_err(|e| e.to_string())?;
 
-        let cookie_hdr = self
-            .session_parts()
-            .ok()
-            .map(|p| p.cookies.trim().to_string())
-            .unwrap_or_default();
+        let parsed_url = url::Url::parse(url).ok();
+        let attach_zalo_cookies = parsed_url
+            .as_ref()
+            .and_then(|u| u.host_str())
+            .is_some_and(is_zalo_cookie_host);
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .build()
             .map_err(|e| e.to_string())?;
-        let mut req = client
-            .get(url)
-            .header("Referer", "https://chat.zalo.me/")
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) ZaloPC/26.0 Chrome/126.0.0.0 Safari/537.36",
-            );
-        if !cookie_hdr.is_empty() {
-            req = req.header("Cookie", cookie_hdr);
+        let mut req = client.get(url).header(
+            "User-Agent",
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) ZaloPC/26.0 Chrome/126.0.0.0 Safari/537.36",
+        );
+        if attach_zalo_cookies {
+            let cookie_hdr = self
+                .session_parts()
+                .ok()
+                .map(|p| p.cookies.trim().to_string())
+                .unwrap_or_default();
+            req = req.header("Referer", "https://chat.zalo.me/");
+            if !cookie_hdr.is_empty() {
+                req = req.header("Cookie", cookie_hdr);
+            }
         }
         let mut resp = req.send().await.map_err(|e| e.to_string())?;
         if !resp.status().is_success() {
@@ -1869,21 +1874,12 @@ fn legacy_cache_key(url: &str, width: u32) -> String {
 /// Thêm `zalo.me` — file Zalo nhiều khi nằm trên `*.chat.zalo.me`/
 /// `tt-files-wpa.chat.zalo.me` (asyncfile), trước đây bị chặn
 /// "host media không hợp lệ" với tin đồng bộ từ điện thoại.
-pub fn photo_host_allowed(host: &str) -> bool {
+/// Chỉ gắn Cookie / Referer phiên Zalo cho domain chính thức thuộc Zalo CDN.
+fn is_zalo_cookie_host(host: &str) -> bool {
     let h = host.to_ascii_lowercase();
     matches!(
         h.as_str(),
-        "zdn.vn"
-            | "zadn.vn"
-            | "dlfl.vn"
-            | "dlmd.me"
-            | "zedcdn.me"
-            | "bmcdn.me"
-            | "zaloapp.com"
-            | "giphy.com"
-            | "zalo.me"
-            | "img.vietqr.io"
-            | "tile.openstreetmap.org"
+        "zdn.vn" | "zadn.vn" | "dlfl.vn" | "dlmd.me" | "zedcdn.me" | "bmcdn.me" | "zaloapp.com" | "zalo.me"
     ) || h.ends_with(".zdn.vn")
         || h.ends_with(".zadn.vn")
         || h.ends_with(".dlfl.vn")
@@ -1891,9 +1887,15 @@ pub fn photo_host_allowed(host: &str) -> bool {
         || h.ends_with(".zedcdn.me")
         || h.ends_with(".bmcdn.me")
         || h.ends_with(".zaloapp.com")
+        || h.ends_with(".zalo.me")
+}
+
+pub fn photo_host_allowed(host: &str) -> bool {
+    let h = host.to_ascii_lowercase();
+    is_zalo_cookie_host(&h)
+        || h == "giphy.com"
         || h.ends_with(".giphy.com")
         || h.ends_with(".tenor.com")
-        || h.ends_with(".zalo.me")
 }
 
 /// Giải mã mọi định dạng ảnh từ CDN Zalo không cần GTK/GDK:

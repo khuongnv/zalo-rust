@@ -98,7 +98,7 @@ pub struct ShellSettings {
     pub lang: String,
     /// Cỡ chữ tin nhắn: `"sm"` | `"md"` | `"lg"`.
     pub font_size: String,
-    /// Phông chữ giao diện: `"system"` (mặc định OS sắc nét như Chrome) | `"inter"` | `"be_vietnam_pro"`.
+    /// Phông chữ giao diện (`"system"` — dùng `SF Pro Display` nhúng sẵn).
     pub font_family: String,
     /// Nhấn Enter để gửi (`false` → Ctrl+Enter gửi, Enter xuống dòng).
     pub send_on_enter: bool,

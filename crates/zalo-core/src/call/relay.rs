@@ -2,7 +2,9 @@
 //! Đóng gói khung UDP, thăm dò độ trễ đa đường và duy trì kết nối phiên thoại/video.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
+#[cfg(test)]
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -708,87 +710,6 @@ impl RelayClient {
         };
         let dlsr = ((at.elapsed().as_millis() as u64) * 65_536 / 1000) as u32;
         (lsr, dlsr)
-    }
-
-    /// Hỏi STUN để lấy public IP:port của chính socket này (cho p2p candidate type 1).
-    pub fn public_endpoint(&self) -> io::Result<SocketAddr> {
-        let servers: Vec<SocketAddr> = ("stun.l.google.com", 19302u16)
-            .to_socket_addrs()
-            .map(|it| it.filter(|s| s.is_ipv4()).collect())
-            .unwrap_or_default();
-        if servers.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "stun resolve"));
-        }
-        let txid: [u8; 12] = rand::random();
-        let mut req = vec![0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42];
-        req.extend_from_slice(&txid);
-        self.sock.set_read_timeout(Some(Duration::from_millis(1200)))?;
-        let mut buf = [0u8; 1024];
-        let restore = || {
-            let _ = self.sock.set_read_timeout(Some(Duration::from_millis(200)));
-        };
-        for srv in servers {
-            let _ = self.sock.send_to(&req, srv);
-            let deadline = Instant::now() + Duration::from_millis(1200);
-            while Instant::now() < deadline {
-                match self.sock.recv_from(&mut buf) {
-                    Ok((n, _)) if n >= 20
-                        && buf[0] == 0x01
-                        && buf[1] == 0x01
-                        && buf[4..8] == [0x21, 0x12, 0xA4, 0x42]
-                        && buf[8..20] == txid =>
-                    {
-                        let len = u16::from_be_bytes([buf[2], buf[3]]) as usize;
-                        let end = (20 + len).min(n);
-                        let mut pos = 20;
-                        while pos + 4 <= end {
-                            let at = u16::from_be_bytes([buf[pos], buf[pos + 1]]);
-                            let al = u16::from_be_bytes([buf[pos + 2], buf[pos + 3]]) as usize;
-                            if pos + 4 + al > n {
-                                break;
-                            }
-                            let val = &buf[pos + 4..pos + 4 + al];
-                            if (at == 0x0020 || at == 0x0001) && al >= 8 && val[1] == 0x01 {
-                                let xor = at == 0x0020;
-                                let port = u16::from_be_bytes([val[2], val[3]])
-                                    ^ if xor { 0x2112 } else { 0 };
-                                let c = [0x21u8, 0x12, 0xA4, 0x42];
-                                let ip = Ipv4Addr::new(
-                                    val[4] ^ if xor { c[0] } else { 0 },
-                                    val[5] ^ if xor { c[1] } else { 0 },
-                                    val[6] ^ if xor { c[2] } else { 0 },
-                                    val[7] ^ if xor { c[3] } else { 0 },
-                                );
-                                restore();
-                                return Ok(SocketAddr::new(IpAddr::V4(ip), port));
-                            }
-                            pos += 4 + ((al + 3) & !3);
-                        }
-                    }
-                    Ok(_) => continue,
-                    Err(e)
-                        if e.kind() == io::ErrorKind::WouldBlock
-                            || e.kind() == io::ErrorKind::TimedOut =>
-                    {
-                        break
-                    }
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            io::ErrorKind::ConnectionRefused
-                                | io::ErrorKind::ConnectionReset
-                                | io::ErrorKind::NetworkUnreachable
-                                | io::ErrorKind::HostUnreachable
-                        ) => continue,
-                    Err(e) => {
-                        restore();
-                        return Err(e);
-                    }
-                }
-            }
-        }
-        restore();
-        Err(io::Error::new(io::ErrorKind::TimedOut, "stun timeout"))
     }
 
     pub fn peer(&self) -> Option<SocketAddr> {

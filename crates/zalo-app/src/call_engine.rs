@@ -1984,7 +1984,7 @@ async fn run(
                 .handshake(&addrs_bg, &init_alt, Duration::from_millis(3000))
                 .map_err(|e| e.to_string());
         }
-        let public = relay.peer().or_else(|| relay.public_endpoint().ok());
+        let public = relay.peer();
         Ok((relay, hs, public))
     });
     let (mut relay, mut hs, public) = tokio::select! {
@@ -2518,7 +2518,7 @@ async fn run_callee(
                 }
             }
         };
-        let public = relay.peer().or_else(|| relay.public_endpoint().ok());
+        let public = relay.peer();
         Ok((relay, hs, public))
     });
 

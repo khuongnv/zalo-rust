@@ -377,14 +377,6 @@ pub fn parse_lat_lon(att: &api::Attachment) -> Option<(f64, f64)> {
     None
 }
 
-fn lat_lon_to_tile(lat: f64, lon: f64, z: u32) -> (i32, i32) {
-    let n = (1u64 << z) as f64;
-    let xf = (lon + 180.0) / 360.0 * n;
-    let lat_rad = lat.to_radians();
-    let yf = (1.0 - (lat_rad.tan() + 1.0 / lat_rad.cos()).ln() / std::f64::consts::PI) / 2.0 * n;
-    (xf.floor() as i32, yf.floor() as i32)
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct BankCardInfo {
     pub bin: String,
@@ -392,22 +384,6 @@ pub struct BankCardInfo {
     pub bank_name: String,
     pub account_no: String,
     pub holder: String,
-}
-
-impl BankCardInfo {
-    pub fn vietqr_url(&self) -> String {
-        if self.bin.is_empty() || self.account_no.is_empty() {
-            return String::new();
-        }
-        let mut url = format!(
-            "https://img.vietqr.io/image/{}-{}-compact.png",
-            self.bin, self.account_no
-        );
-        if !self.holder.trim().is_empty() {
-            url.push_str(&format!("?accountName={}", urlencoding(self.holder.trim())));
-        }
-        url
-    }
 }
 
 const VN_BANKS: &[(&str, &str, &str, &[&str])] = &[
@@ -3887,20 +3863,15 @@ fn render_location_bubble(
 ) -> AnyElement {
     let maps_url = if !att.url.trim().is_empty() {
         att.url.clone()
+    } else if let Some((lat, lon)) = parse_lat_lon(att) {
+        format!("https://www.google.com/maps/search/?api=1&query={lat:.6},{lon:.6}")
     } else {
         format!(
             "https://www.google.com/maps/search/?api=1&query={}",
             urlencoding(&att.title)
         )
     };
-    let map_src = if !att.thumb.trim().is_empty() {
-        att.thumb.clone()
-    } else if let Some((lat, lon)) = parse_lat_lon(att) {
-        let (tx, ty) = lat_lon_to_tile(lat, lon, 15);
-        format!("https://tile.openstreetmap.org/15/{tx}/{ty}.png")
-    } else {
-        String::new()
-    };
+    let map_src = att.thumb.trim().to_string();
     let pin_label = if sender_name.trim().is_empty() {
         t(lang, "Vị trí", "Location").to_string()
     } else {
@@ -4278,7 +4249,7 @@ fn render_contact_bubble(
 }
 
 // ---------------------------------------------------------------------------
-// Bank Card Bubble (ZInstant `zinstant.bankcard` + VietQR từ text)
+// Bank Card Bubble (ZInstant `zinstant.bankcard` + nhận diện STK từ text)
 // ---------------------------------------------------------------------------
 
 fn render_zinstant_bank_bubble(
@@ -4401,9 +4372,8 @@ fn render_bank_card(
     bank: &BankCardInfo,
     pal: Palette,
     lang: Lang,
-    cx: &mut App,
+    _cx: &mut App,
 ) -> AnyElement {
-    let qr_url = bank.vietqr_url();
     let seed = hash_u64(&format!("{}-{}-{}", bank.bin, bank.account_no, bank.holder));
     let st_cp = store.clone();
     let st_cp_all = store.clone();
@@ -4463,11 +4433,11 @@ fn render_bank_card(
                     div()
                         .text_size(px(10.5))
                         .text_color(pal.muted)
-                        .child(t(lang, "Chuyển khoản nhanh VietQR", "VietQR Quick Transfer")),
+                        .child(t(lang, "Thông tin chuyển khoản", "Bank Transfer Info")),
                 ),
         );
 
-    let mut body = div()
+    let body = div()
         .flex()
         .items_center()
         .justify_between()
@@ -4503,37 +4473,6 @@ fn render_bank_card(
                     )
                 }),
         );
-
-    if !qr_url.is_empty() {
-        let st_lb = store.clone();
-        let q = qr_url.clone();
-        body = body.child(
-            div()
-                .id(ElementId::Name(SharedString::from(format!("bnk-qr-{seed:x}"))))
-                .cursor_pointer()
-                .rounded(px(8.0))
-                .overflow_hidden()
-                .bg(hex(0xffffff))
-                .p(px(4.0))
-                .border_1()
-                .border_color(hexa(0x0f172a, 0.08))
-                .flex_shrink_0()
-                .tooltip(move |window, cx| {
-                    Tooltip::new(t(lang, "Phóng to mã VietQR để quét", "Enlarge VietQR to scan"))
-                        .build(window, cx)
-                })
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    chat_actions::open_media_lightbox(
-                        st_lb.clone(),
-                        LightboxItem::photo(q.clone()),
-                        cx,
-                    );
-                })
-                .child(render_async_img(store, &qr_url, 180, 0, 82.0, 82.0, 5.0, pal, cx)),
-        );
-    }
 
     let acts = div()
         .flex()
@@ -6362,7 +6301,6 @@ mod tests {
         assert_eq!(card.bank_name, "Vietcombank");
         assert_eq!(card.account_no, "0123456789");
         assert_eq!(card.holder, "NGUYEN VAN A");
-        assert!(card.vietqr_url().contains("970436-0123456789-compact.png"));
     }
 
     #[test]

@@ -6491,6 +6491,9 @@ pub async fn photo_thumb_bytes(url: &str, _width: u32) -> Option<Vec<u8>> {
         .strip_prefix("zasset://localhost/thumb/")
         .or_else(|| url.strip_prefix("/zasset/thumb/"))
     {
+        if name.is_empty() || name.contains("..") || name.contains('/') || name.contains('\\') {
+            return None;
+        }
         if let Some(dir) = thumbs_dir() {
             return tokio::fs::read(dir.join(name)).await.ok();
         }

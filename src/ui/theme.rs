@@ -9,55 +9,81 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use gpui::{App, FontFallbacks, Hsla, Window, WindowAppearance};
 use gpui_component::{Theme, ThemeMode};
 
-/// Phông chữ hệ thống mặc định sắc nét chuẩn bản địa (giống Chrome / Antigravity):
-/// - Windows: `"Segoe UI"` (TrueType hinting gốc cho DirectWrite / ClearType)
-/// - macOS: `".AppleSystemUIFont"` (SF Pro)
-/// - Linux: `"Inter"`
-#[cfg(target_os = "windows")]
-pub const NATIVE_UI_FONT_FAMILY: &str = "Segoe UI";
-#[cfg(target_os = "macos")]
-pub const NATIVE_UI_FONT_FAMILY: &str = ".AppleSystemUIFont";
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub const NATIVE_UI_FONT_FAMILY: &str = "Inter";
+/// Phông chữ hệ thống mặc định duy nhất của Zalo Rust: `"SF Pro Display"`,
+/// sử dụng `SFProDisplay-Regular-Bold16-RobotoMetrics.ttf` (Regular) kết hợp bộ `SF-Pro-Display`.
+pub const NATIVE_UI_FONT_FAMILY: &str = "SF Pro Display";
 
 static SYSTEM_LIGHT_APPEARANCE: AtomicBool = AtomicBool::new(false);
 // 0 = unsynced, 1 = dark, 2 = light
 static SYNCED_THEME_STATE: AtomicU8 = AtomicU8::new(0);
-// 0 = system (native), 1 = Inter, 2 = Be Vietnam Pro
-static ACTIVE_FONT_PREF: AtomicU8 = AtomicU8::new(0);
 
-/// Cập nhật lựa chọn phông chữ toàn cục (`"system"` | `"inter"` | `"be_vietnam_pro"`).
-pub fn set_ui_font_pref(pref: &str) {
-    let code = match pref.trim() {
-        "inter" => 1,
-        "be_vietnam_pro" => 2,
-        _ => 0,
-    };
-    ACTIVE_FONT_PREF.store(code, Ordering::Relaxed);
-}
+/// Giữ tương thích với `ShellSettings.font_family`; ứng dụng luôn dùng `"SF Pro Display"`.
+pub fn set_ui_font_pref(_pref: &str) {}
 
-/// Tên họ phông chữ đang áp dụng cho mọi cửa sổ GPUI.
+/// Tên họ phông chữ hệ thống đang áp dụng cho mọi cửa sổ GPUI.
 #[inline]
 pub fn current_ui_font_family() -> &'static str {
-    match ACTIVE_FONT_PREF.load(Ordering::Relaxed) {
-        1 => "Inter",
-        2 => "Be Vietnam Pro",
-        _ => NATIVE_UI_FONT_FAMILY,
-    }
+    NATIVE_UI_FONT_FAMILY
 }
 
-/// Nạp sẵn 8 face tĩnh OFL (4 Inter + 4 Be Vietnam Pro) để người dùng đổi phông tức thì
-/// trong Cài đặt → Chung mà không phụ thuộc font cài sẵn trên máy.
+/// Nạp trọn bộ font hệ thống `SF Pro Display` (`SFProDisplay-Regular-Bold16-RobotoMetrics.ttf`
+/// cho Regular 400 + 17 face weight/italic `.otf` từ `assets/fonts/SF-Pro-Display/`).
 pub fn bundled_ui_fonts() -> Vec<Cow<'static, [u8]>> {
     vec![
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/Inter-Bold.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/BeVietnamPro-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/BeVietnamPro-Medium.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/BeVietnamPro-SemiBold.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/BeVietnamPro-Bold.ttf")),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SFProDisplay-Regular-Bold16-RobotoMetrics.ttf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Ultralight.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-UltralightItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Thin.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-ThinItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Light.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-LightItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-RegularItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Medium.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-MediumItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Semibold.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-SemiboldItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Bold.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-BoldItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Heavy.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-HeavyItalic.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-Black.otf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/SF-Pro-Display/SF-Pro-Display-BlackItalic.otf"
+        )),
     ]
 }
 
@@ -391,19 +417,19 @@ mod tests {
     }
 
     #[test]
-    fn bundled_ui_fonts_are_valid_ttf_faces() {
+    fn bundled_ui_fonts_are_valid_sf_pro_faces() {
         set_ui_font_pref("system");
-        assert_eq!(current_ui_font_family(), NATIVE_UI_FONT_FAMILY);
+        assert_eq!(current_ui_font_family(), "SF Pro Display");
         set_ui_font_pref("inter");
-        assert_eq!(current_ui_font_family(), "Inter");
-        set_ui_font_pref("be_vietnam_pro");
-        assert_eq!(current_ui_font_family(), "Be Vietnam Pro");
-        set_ui_font_pref("system");
+        assert_eq!(current_ui_font_family(), "SF Pro Display");
         let fonts = bundled_ui_fonts();
-        assert_eq!(fonts.len(), 8);
+        assert_eq!(fonts.len(), 18);
         for data in fonts {
             assert!(data.len() > 32_768);
-            assert!(data.starts_with(&[0x00, 0x01, 0x00, 0x00]));
+            assert!(
+                data.starts_with(&[0x00, 0x01, 0x00, 0x00]) || data.starts_with(b"OTTO"),
+                "font phải là TrueType (.ttf) hoặc OpenType CFF (.otf)"
+            );
         }
     }
 }

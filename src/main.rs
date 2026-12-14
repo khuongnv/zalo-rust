@@ -364,11 +364,11 @@ fn main() {
         .run(move |cx: &mut App| {
         gpui_component::init(cx);
 
-        // Nạp sẵn bộ font OFL (Inter + Be Vietnam Pro) cho tuỳ chọn đổi font tức thì trong Cài đặt.
+        // Nạp sẵn bộ font hệ thống SF Pro Display (RobotoMetrics Regular + bộ SF-Pro-Display).
         if let Err(err) = cx.text_system().add_fonts(ui::theme::bundled_ui_fonts()) {
-            tracing::warn!("[ui-font] không thể nạp font bổ sung: {err:?}");
+            tracing::warn!("[ui-font] không thể nạp font hệ thống SF Pro Display: {err:?}");
         } else {
-            tracing::info!("[ui-font] đã nạp bộ font OFL (Inter + Be Vietnam Pro, 8 faces)");
+            tracing::info!("[ui-font] đã nạp bộ font SF Pro Display (18 faces)");
         }
 
         // Nạp bộ font màu `sbix` "Zalo Emoji" tổng hợp trực tiếp từ sprite Zalo để mọi ô nhập

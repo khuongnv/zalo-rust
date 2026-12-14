@@ -666,7 +666,6 @@ pub struct SettingsModalView {
     release_preview_open: bool,
     release_diff_only: bool,
     selected_release_tag: Option<String>,
-    font_dropdown_open: bool,
     last_lang: Lang,
     _subs: Vec<Subscription>,
 }
@@ -746,7 +745,6 @@ impl SettingsModalView {
             release_preview_open: false,
             release_diff_only: true,
             selected_release_tag: None,
-            font_dropdown_open: false,
             last_lang: lang,
             _subs: subs,
         }
@@ -757,7 +755,6 @@ impl SettingsModalView {
         self.playing_file = None;
         self.editing_qr_idx = None;
         self.release_preview_open = false;
-        self.font_dropdown_open = false;
         self.store.update(cx, |s, cx| {
             s.settings_open = false;
             s.settings_target_tab = None;
@@ -773,7 +770,6 @@ impl SettingsModalView {
         if tab != SettingsTab::QuickReply {
             self.editing_qr_idx = None;
         }
-        self.font_dropdown_open = false;
         self.tab = tab;
         if tab == SettingsTab::System {
             updater_actions::load_releases_history(self.store.clone(), false, cx);
@@ -909,16 +905,12 @@ impl SettingsModalView {
         let cur_lang = lang.code();
         let cur_theme = cfg.theme.clone();
         let cur_font = cfg.font_size.clone();
-        let cur_font_fam = cfg.font_family.clone();
 
         let st_th_dark = self.store.clone();
         let st_th_light = self.store.clone();
         let st_th_sys = self.store.clone();
         let st_lang_vi = self.store.clone();
         let st_lang_en = self.store.clone();
-        let st_ff_sys = self.store.clone();
-        let st_ff_inter = self.store.clone();
-        let st_ff_bvp = self.store.clone();
         let st_fn_sm = self.store.clone();
         let st_fn_md = self.store.clone();
         let st_fn_lg = self.store.clone();
@@ -1034,182 +1026,8 @@ impl SettingsModalView {
                     ),
                 ],
             ))
-            // 3. Phông chữ giao diện dạng Dropdown popup nổi gọn gàng (cùng bề rộng với nút chọn, không đẩy bố cục)
-            .child({
-                let font_choices: [(&'static str, &'static str); 3] = [
-                    (
-                        "system",
-                        #[cfg(target_os = "windows")]
-                        if lang.is_en() { "System (Segoe UI)" } else { "Hệ thống (Segoe UI)" },
-                        #[cfg(target_os = "macos")]
-                        if lang.is_en() { "System (SF Pro)" } else { "Hệ thống (SF Pro)" },
-                        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-                        if lang.is_en() { "System" } else { "Hệ thống" },
-                    ),
-                    ("inter", "Inter"),
-                    ("be_vietnam_pro", "Be Vietnam Pro"),
-                ];
-                let active_key = if cur_font_fam.is_empty() {
-                    "system"
-                } else {
-                    cur_font_fam.as_str()
-                };
-                let active_label = font_choices
-                    .iter()
-                    .find(|(k, _)| *k == active_key)
-                    .map(|(_, l)| *l)
-                    .unwrap_or(t(lang, "Hệ thống", "System"));
-                let dd_open = self.font_dropdown_open;
-                let view_toggle = cx.entity().clone();
-                let view_out = cx.entity().clone();
-                let dd_w = px(200.0);
-
-                let mut dd_wrap = div()
-                    .relative()
-                    .w(dd_w)
-                    .flex_shrink_0()
-                    .child(
-                        div()
-                            .id("set-font-dd-btn")
-                            .w(dd_w)
-                            .h(px(30.0))
-                            .px(px(10.0))
-                            .rounded(px(8.0))
-                            .bg(if pal.is_dark {
-                                hexa(0x080c14, 0.55)
-                            } else {
-                                pal.surface2
-                            })
-                            .border_1()
-                            .border_color(if dd_open { pal.accent } else { pal.border })
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(8.0))
-                            .cursor_pointer()
-                            .hover(move |s| s.border_color(pal.accent))
-                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                                cx.stop_propagation();
-                            })
-                            .on_click(move |_, _, cx| {
-                                cx.stop_propagation();
-                                view_toggle.update(cx, |this, cx| {
-                                    this.font_dropdown_open = !this.font_dropdown_open;
-                                    cx.notify();
-                                });
-                            })
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(pal.text)
-                                    .truncate()
-                                    .child(active_label),
-                            )
-                            .child(icon(
-                                if dd_open {
-                                    IconKind::ChevronUp
-                                } else {
-                                    IconKind::ChevronDown
-                                },
-                                14.0,
-                                pal.muted,
-                            )),
-                    );
-
-                if dd_open {
-                    let st_choices = [st_ff_sys, st_ff_inter, st_ff_bvp];
-                    let mut popup = div()
-                        .id("set-font-dd-popup")
-                        .occlude()
-                        .absolute()
-                        .top(px(34.0))
-                        .right_0()
-                        .w(dd_w)
-                        .p(px(4.0))
-                        .rounded(px(10.0))
-                        .bg(pal.surface)
-                        .border_1()
-                        .border_color(pal.border_strong)
-                        .shadow_lg()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
-                        .on_mouse_down_out(move |_, _, cx| {
-                            view_out.update(cx, |this, cx| {
-                                if this.font_dropdown_open {
-                                    this.font_dropdown_open = false;
-                                    cx.notify();
-                                }
-                            });
-                        });
-                    for ((fkey, flabel), st_pick) in
-                        font_choices.into_iter().zip(st_choices.into_iter())
-                    {
-                        let is_sel = active_key == fkey;
-                        let view_close = cx.entity().clone();
-                        popup = popup.child(
-                            div()
-                                .id(SharedString::from(format!("set-ff-opt-{fkey}")))
-                                .w_full()
-                                .px(px(9.0))
-                                .py(px(6.5))
-                                .rounded(px(7.0))
-                                .bg(if is_sel {
-                                    pal.accent_soft
-                                } else {
-                                    gpui::transparent_black()
-                                })
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(6.0))
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(pal.surface2))
-                                .on_click(move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    apply_shell_patch(
-                                        &st_pick,
-                                        json!({ "font_family": fkey }),
-                                        Some(window),
-                                        cx,
-                                    );
-                                    view_close.update(cx, |this, cx| {
-                                        this.font_dropdown_open = false;
-                                        cx.notify();
-                                    });
-                                })
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(12.5))
-                                        .font_weight(if is_sel {
-                                            FontWeight::SEMIBOLD
-                                        } else {
-                                            FontWeight::MEDIUM
-                                        })
-                                        .text_color(if is_sel {
-                                            pal.accent_fg
-                                        } else {
-                                            pal.text
-                                        })
-                                        .truncate()
-                                        .child(flabel),
-                                )
-                                .when(is_sel, |d| {
-                                    d.child(icon(IconKind::Check, 13.5, pal.accent_fg))
-                                }),
-                        );
-                    }
-                    dd_wrap = dd_wrap.child(gpui::deferred(popup).with_priority(72));
-                }
-
+            // 3. Phông chữ hệ thống cố định: SF Pro Display
+            .child(
                 div()
                     .w_full()
                     .border_t_1()
@@ -1247,8 +1065,12 @@ impl SettingsModalView {
                                     .child(t(lang, "Phông chữ", "Font")),
                             ),
                     )
-                    .child(dd_wrap)
-            })
+                    .child(pill_badge(
+                        t(lang, "SF Pro Display (Hệ thống)", "SF Pro Display (System)"),
+                        pal.surface2,
+                        pal.text2,
+                    )),
+            )
             // 4. Cỡ chữ tin nhắn (Nhỏ / Vừa / Lớn)
             .child(grouped_seg_row(
                 IconKind::Sliders,
