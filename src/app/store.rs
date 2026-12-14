@@ -5,6 +5,8 @@
 //! gallery lightbox, thống kê unread, quản lý toast).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use gpui::{Context, EventEmitter};
 use serde_json::Value;
@@ -157,6 +159,15 @@ pub struct AppStore {
     pub update_state: crate::system::updater::UpdateState,
     pub sync_open: bool,
     pub storage_modal_open: bool,
+    /// Tab đang mở trong modal Lưu trữ & Sao lưu (`0` = Dung lượng, `1` = Sao lưu & Lịch, `2` = Xem lại Backup).
+    pub storage_modal_tab: usize,
+    pub backup_job: BackupJobState,
+    pub backup_cancel: Option<Arc<AtomicBool>>,
+    pub backup_has_scheduled_key: bool,
+    pub backup_missing_media_count: usize,
+    pub backup_viewer: Option<BackupViewerState>,
+    pub backup_viewer_loading: bool,
+    pub backup_viewer_err: String,
     /// Mở modal Quản lý tương tác (`Some(0)` = Bạn bè, `Some(1)` = Nhóm).
     pub contact_manager_open: Option<usize>,
     pub sync_msg: String,
@@ -384,6 +395,14 @@ impl AppStore {
             update_state: crate::system::updater::UpdateState::default(),
             sync_open: false,
             storage_modal_open: false,
+            storage_modal_tab: 0,
+            backup_job: BackupJobState::default(),
+            backup_cancel: None,
+            backup_has_scheduled_key: false,
+            backup_missing_media_count: 0,
+            backup_viewer: None,
+            backup_viewer_loading: false,
+            backup_viewer_err: String::new(),
             contact_manager_open: None,
             sync_msg: String::new(),
             sync_progress: SyncProgress::default(),
@@ -668,6 +687,16 @@ impl AppStore {
         self.profile_modal_open = false;
         self.contact_manager_open = None;
         self.storage_modal_open = false;
+        self.storage_modal_tab = 0;
+        if let Some(cancel) = self.backup_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.backup_job = BackupJobState::default();
+        self.backup_has_scheduled_key = false;
+        self.backup_missing_media_count = 0;
+        self.backup_viewer = None;
+        self.backup_viewer_loading = false;
+        self.backup_viewer_err.clear();
         self.select_mode = false;
         self.selected_msgs.clear();
         self.forward_for = None;
@@ -851,6 +880,16 @@ impl AppStore {
         self.settings_open = false;
         self.sync_open = false;
         self.storage_modal_open = false;
+        self.storage_modal_tab = 0;
+        if let Some(cancel) = self.backup_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.backup_job = BackupJobState::default();
+        self.backup_has_scheduled_key = false;
+        self.backup_missing_media_count = 0;
+        self.backup_viewer = None;
+        self.backup_viewer_loading = false;
+        self.backup_viewer_err.clear();
         self.contact_manager_open = None;
         self.logout_confirm = false;
         self.profile_modal_open = false;

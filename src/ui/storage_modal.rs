@@ -26,7 +26,7 @@ use crate::ui::icons::{IconKind, icon};
 use crate::ui::theme::{Palette, hex, hexa};
 
 pub struct StorageModalView {
-    store: Entity<AppStore>,
+    pub(crate) store: Entity<AppStore>,
     search_input: Entity<InputState>,
     summary: Option<AccountStorageSummary>,
     loading: bool,
@@ -34,9 +34,10 @@ pub struct StorageModalView {
     was_open: bool,
     /// `0` = Tất cả, `1` = Ảnh & Video, `2` = Tệp đính kèm.
     scope: usize,
-    selected_threads: HashSet<String>,
+    pub(crate) selected_threads: HashSet<String>,
     select_thumbs: bool,
     select_legacy: bool,
+    pub(crate) backup: crate::ui::backup_panel::BackupPanelState,
     _subs: Vec<Subscription>,
 }
 
@@ -54,6 +55,7 @@ impl StorageModalView {
                 cx.notify();
             }
         });
+        let backup = crate::ui::backup_panel::BackupPanelState::new(store.clone(), window, cx);
         Self {
             store,
             search_input,
@@ -65,6 +67,7 @@ impl StorageModalView {
             selected_threads: HashSet::new(),
             select_thumbs: false,
             select_legacy: false,
+            backup,
             _subs: vec![sub],
         }
     }
@@ -103,8 +106,12 @@ impl StorageModalView {
 
     fn close(&mut self, cx: &mut Context<Self>) {
         self.was_open = false;
+        self.backup.clear_viewer_image_cache();
         self.store.update(cx, |s, cx| {
             s.storage_modal_open = false;
+            s.backup_viewer = None;
+            s.backup_viewer_loading = false;
+            s.backup_viewer_err.clear();
             cx.notify();
         });
     }
@@ -424,10 +431,13 @@ fn inspect_folder_btn(id: String, folder: String, lang: Lang, pal: Palette) -> A
 
 impl Render for StorageModalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (open, lang, pal, me_name, threads, custom_dl_dir) = {
+        let (open, active_tab, logged_in, has_viewer, lang, pal, me_name, threads, custom_dl_dir) = {
             let s = self.store.read(cx);
             (
                 s.storage_modal_open,
+                s.storage_modal_tab,
+                s.logged_in,
+                s.backup_viewer.is_some(),
                 s.lang(),
                 crate::ui::theme::palette(&s.shell_settings.theme),
                 s.me.name.clone(),
@@ -441,12 +451,26 @@ impl Render for StorageModalView {
         }
         if !self.was_open {
             self.was_open = true;
-            self.reload_summary(cx);
+            self.backup.sync_on_open(window, cx);
+            if logged_in {
+                self.reload_summary(cx);
+            }
+            let st_meta = self.store.clone();
+            cx.defer(move |cx| {
+                crate::app::backup_actions::refresh_backup_metadata(st_meta, cx);
+            });
         }
 
         let vp = window.viewport_size();
-        let max_w = (f32::from(vp.width) - 28.0).clamp(360.0, 580.0);
-        let max_h = (f32::from(vp.height) - 48.0).clamp(440.0, 700.0);
+        let target_w = if active_tab == 2 && has_viewer {
+            860.0
+        } else if active_tab != 0 {
+            650.0
+        } else {
+            580.0
+        };
+        let max_w = (f32::from(vp.width) - 28.0).clamp(360.0, target_w);
+        let max_h = (f32::from(vp.height) - 48.0).clamp(440.0, 740.0);
 
         let effective_dl = window_state::effective_download_dir();
         let effective_dl_str = effective_dl.to_string_lossy().to_string();
@@ -1654,6 +1678,106 @@ impl Render for StorageModalView {
                     .child(clear_label),
             );
 
+        let tab_btn = |idx: usize, id: &'static str, ico: IconKind, lbl: &'static str| {
+            let active = active_tab == idx;
+            let st = self.store.clone();
+            div()
+                .id(id)
+                .px(px(10.0))
+                .py(px(5.0))
+                .rounded(px(8.0))
+                .bg(if active { pal.accent_soft } else { pal.surface2 })
+                .border_1()
+                .border_color(if active { pal.accent } else { pal.border })
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .text_size(px(11.5))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if active { pal.accent_fg } else { pal.text2 })
+                .cursor_pointer()
+                .hover(move |s| if active { s } else { s.bg(pal.surface3) })
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    st.update(cx, |s, cx| {
+                        s.storage_modal_tab = idx;
+                        cx.notify();
+                    });
+                })
+                .child(icon(ico, 12.5, if active { pal.accent_fg } else { pal.muted }))
+                .child(lbl)
+        };
+
+        let tabs_bar = div()
+            .w_full()
+            .px(px(16.0))
+            .py(px(8.0))
+            .bg(pal.surface)
+            .border_b_1()
+            .border_color(pal.border)
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(tab_btn(
+                0,
+                "st-tab-storage",
+                IconKind::PieChart,
+                t(lang, "Dung lượng", "Storage"),
+            ))
+            .child(tab_btn(
+                1,
+                "st-tab-backup",
+                IconKind::Shield,
+                t(lang, "Sao lưu & Lịch", "Backup & Schedule"),
+            ))
+            .child(tab_btn(
+                2,
+                "st-tab-viewer",
+                IconKind::History,
+                t(lang, "Xem lại Backup", "Offline Viewer"),
+            ));
+
+        let body_scroll = match active_tab {
+            1 => {
+                let sel = self.selected_threads.clone();
+                let panel = self.backup.render_backup_tab(&sel, lang, pal, cx);
+                div()
+                    .id("storage-modal-scroll")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .p(px(16.0))
+                    .child(panel)
+            }
+            2 => {
+                let panel = self.backup.render_viewer_tab(lang, pal, cx);
+                div()
+                    .id("storage-modal-scroll")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .p(px(16.0))
+                    .child(panel)
+            }
+            _ => div()
+                .id("storage-modal-scroll")
+                .flex_1()
+                .min_h(px(0.0))
+                .overflow_y_scroll()
+                .p(px(16.0))
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(overview_card)
+                .child(download_dir_card)
+                .child(controls_row)
+                .child(list_col),
+        };
+
         let card = div()
             .w(px(max_w))
             .max_w(px(max_w))
@@ -1667,22 +1791,9 @@ impl Render for StorageModalView {
             .flex()
             .flex_col()
             .child(header)
-            .child(
-                div()
-                    .id("storage-modal-scroll")
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .p(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .child(overview_card)
-                    .child(download_dir_card)
-                    .child(controls_row)
-                    .child(list_col),
-            )
-            .child(footer);
+            .child(tabs_bar)
+            .child(body_scroll)
+            .when(active_tab == 0, |el| el.child(footer));
 
         modal_backdrop(
             "storage-modal-backdrop",

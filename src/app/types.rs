@@ -2035,6 +2035,51 @@ impl LightboxState {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct BackupJobState {
+    pub running: bool,
+    pub is_daily: bool,
+    pub phase: String,
+    pub done_items: usize,
+    pub total_items: usize,
+    pub done_bytes: u64,
+    pub skipped_urls: usize,
+    pub last_error: String,
+    pub last_report_dir: Option<String>,
+    pub last_report_summary: String,
+}
+
+impl Default for BackupJobState {
+    fn default() -> Self {
+        Self {
+            running: false,
+            is_daily: false,
+            phase: String::new(),
+            done_items: 0,
+            total_items: 0,
+            done_bytes: 0,
+            skipped_urls: 0,
+            last_error: String::new(),
+            last_report_dir: None,
+            last_report_summary: String::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct BackupViewerState {
+    pub dir: String,
+    pub manifest: api::BackupManifest,
+    pub convs: Vec<api::BackupConvRow>,
+    pub selected_thread_id: Option<String>,
+    pub msgs: Vec<api::BackupMsgRow>,
+    pub has_more: bool,
+    pub search: String,
+    pub loading_msgs: bool,
+    pub media_by_msg: std::collections::HashMap<String, api::MediaIndexEntry>,
+    pub archive: std::sync::Arc<std::sync::Mutex<api::BackupArchive>>,
+}
+
 /// Sự kiện mức ứng dụng phát từ `AppStore` để các cửa sổ/view phản ứng (resize, focus, scroll, mở cửa sổ phụ).
 #[derive(Clone, Debug)]
 pub enum AppEvent {

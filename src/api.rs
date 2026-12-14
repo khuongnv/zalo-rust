@@ -7722,6 +7722,90 @@ pub fn reaction_emoji(code: &str) -> &'static str {
     }
 }
 
+pub use zalo_app::backup::{
+    BackupArchive, BackupManifest, BackupMode, BackupOptions, BackupProgress, BackupReport,
+    MediaIndexEntry,
+};
+pub use zalo_app::db::{BackupConvRow, BackupMsgRow};
+
+pub fn backup_default_dir() -> std::path::PathBuf {
+    core().data_dir.join("backups")
+}
+
+pub fn backup_current_uid() -> String {
+    core()
+        .ctx
+        .lock()
+        .ok()
+        .and_then(|c| c.uid.clone())
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+pub fn backup_missing_media_count(thread_ids: Option<&[String]>, include_files: bool) -> usize {
+    core().count_missing_media_candidates(thread_ids, include_files)
+}
+
+pub async fn create_encrypted_backup<F>(
+    account_name: String,
+    dest_root: std::path::PathBuf,
+    passphrase: String,
+    opts: BackupOptions,
+    on_progress: F,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> Result<BackupReport, String>
+where
+    F: Fn(BackupProgress) + Send + Sync + 'static,
+{
+    core()
+        .create_encrypted_backup(account_name, dest_root, passphrase, opts, on_progress, cancel)
+        .await
+}
+
+pub fn cleanup_stale_backup_viewer_temps() {
+    zalo_app::backup::cleanup_stale_viewer_temps();
+}
+
+pub fn store_scheduled_backup_passphrase(passphrase: &str) -> Result<(), String> {
+    let uid = backup_current_uid();
+    if uid.is_empty() {
+        return Err("Chưa đăng nhập tài khoản để lưu mật khẩu lịch backup".into());
+    }
+    zalo_app::vault::store_scheduled_backup_passphrase(&core().data_dir, &uid, passphrase)
+}
+
+pub fn load_scheduled_backup_passphrase() -> Result<Option<String>, String> {
+    let uid = backup_current_uid();
+    if uid.is_empty() {
+        return Ok(None);
+    }
+    zalo_app::vault::load_scheduled_backup_passphrase(&core().data_dir, &uid)
+}
+
+pub fn has_scheduled_backup_passphrase() -> bool {
+    let uid = backup_current_uid();
+    if uid.is_empty() {
+        return false;
+    }
+    zalo_app::vault::has_scheduled_backup_passphrase(&core().data_dir, &uid)
+}
+
+pub fn clear_scheduled_backup_passphrase() {
+    let uid = backup_current_uid();
+    if !uid.is_empty() {
+        zalo_app::vault::clear_scheduled_backup_passphrase(&core().data_dir, &uid);
+    }
+}
+
+pub fn backup_read_manifest(dir: &std::path::Path) -> Result<BackupManifest, String> {
+    BackupArchive::read_manifest(dir)
+}
+
+pub fn backup_open_archive(dir: &std::path::Path, passphrase: &str) -> Result<BackupArchive, String> {
+    BackupArchive::open(dir, passphrase)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

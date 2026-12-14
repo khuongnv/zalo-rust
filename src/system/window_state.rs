@@ -138,6 +138,22 @@ pub struct ShellSettings {
     pub quick_react_bar: Vec<String>,
     /// Thư mục tải xuống mặc định do người dùng chọn (rỗng = tự nhận diện thư mục Downloads của OS).
     pub download_dir: String,
+    /// Thư mục lưu gói sao lưu mã hoá độc lập (rỗng = `<data_dir>/backups`).
+    pub backup_dir: String,
+    /// Bật lịch sao lưu tự động hằng ngày.
+    pub backup_daily_enabled: bool,
+    /// Giờ chạy lịch sao lưu hằng ngày theo định dạng 24h `"HH:MM"` (vd `"23:00"`).
+    pub backup_daily_time: String,
+    /// Số bản sao lưu theo ngày (`_daily`) gần nhất được giữ lại (1..=90; `_manual` không bị xoay vòng xoá).
+    pub backup_keep_last: usize,
+    /// Có đính kèm tệp đính kèm không phải ảnh/video vào gói backup hay không.
+    pub backup_include_files: bool,
+    /// Có tải bổ sung ảnh/video còn thiếu từ CDN Zalo trước khi đóng gói backup hay không.
+    pub backup_prefetch_missing_media: bool,
+    /// Ngày thực hiện bản sao lưu gần nhất (`"YYYY-MM-DD"`, local time).
+    pub backup_last_run_date: String,
+    /// Tóm tắt kết quả sao lưu gần nhất để hiển thị trên UI (KHÔNG chứa mật khẩu/khoá).
+    pub backup_last_status: String,
 }
 
 pub fn default_quick_react_bar() -> Vec<String> {
@@ -177,6 +193,14 @@ impl Default for ShellSettings {
             quick_react_default: "/-heart".to_string(),
             quick_react_bar: default_quick_react_bar(),
             download_dir: String::new(),
+            backup_dir: String::new(),
+            backup_daily_enabled: false,
+            backup_daily_time: "23:00".into(),
+            backup_keep_last: 7,
+            backup_include_files: false,
+            backup_prefetch_missing_media: false,
+            backup_last_run_date: String::new(),
+            backup_last_status: String::new(),
         }
     }
 }
@@ -211,7 +235,10 @@ impl ShellSettings {
                 | "hide_typing"
                 | "hide_delivered"
                 | "hide_seen"
-                | "quick_reply_enabled" => {
+                | "quick_reply_enabled"
+                | "backup_daily_enabled"
+                | "backup_include_files"
+                | "backup_prefetch_missing_media" => {
                     let Some(b) = v.as_bool() else { continue };
                     match k.as_str() {
                         "send_on_enter" => out.send_on_enter = b,
@@ -226,6 +253,9 @@ impl ShellSettings {
                         "hide_typing" => out.hide_typing = b,
                         "hide_delivered" => out.hide_delivered = b,
                         "hide_seen" => out.hide_seen = b,
+                        "backup_daily_enabled" => out.backup_daily_enabled = b,
+                        "backup_include_files" => out.backup_include_files = b,
+                        "backup_prefetch_missing_media" => out.backup_prefetch_missing_media = b,
                         _ => out.quick_reply_enabled = b,
                     }
                 }
@@ -273,6 +303,42 @@ impl ShellSettings {
                         out.download_dir = clean;
                     }
                 }
+                "backup_dir" => {
+                    if let Some(s) = v.as_str() {
+                        let clean: String = s
+                            .trim()
+                            .trim_end_matches(['/', '\\'])
+                            .chars()
+                            .take(512)
+                            .collect();
+                        out.backup_dir = clean;
+                    }
+                }
+                "backup_daily_time" => {
+                    if let Some(s) = v.as_str() {
+                        if let Some(norm) = normalize_hhmm(s) {
+                            out.backup_daily_time = norm;
+                        }
+                    }
+                }
+                "backup_keep_last" => {
+                    if let Some(n) = v.as_u64() {
+                        out.backup_keep_last = (n as usize).clamp(1, 90);
+                    }
+                }
+                "backup_last_run_date" => {
+                    if let Some(s) = v.as_str() {
+                        let t = s.trim();
+                        if t.is_empty() || is_valid_ymd(t) {
+                            out.backup_last_run_date = t.to_string();
+                        }
+                    }
+                }
+                "backup_last_status" => {
+                    if let Some(s) = v.as_str() {
+                        out.backup_last_status = s.trim().chars().take(240).collect();
+                    }
+                }
                 "quick_replies" => {
                     if let Some(arr) = v.as_array() {
                         out.quick_replies = arr
@@ -311,6 +377,31 @@ impl ShellSettings {
         }
         out
     }
+}
+
+/// Chuẩn hoá giờ `"H:MM"` / `"HH:MM"` sang 24h `"HH:MM"`; trả `None` nếu sai định dạng.
+pub fn normalize_hhmm(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let (h_str, m_str) = t.split_once(':')?;
+    if m_str.len() != 2 || h_str.is_empty() || h_str.len() > 2 {
+        return None;
+    }
+    let h: u32 = h_str.parse().ok()?;
+    let m: u32 = m_str.parse().ok()?;
+    if h > 23 || m > 59 {
+        return None;
+    }
+    Some(format!("{h:02}:{m:02}"))
+}
+
+fn is_valid_ymd(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
 }
 
 /// Chỉ giữ tên file trần, chặn path traversal (giống `safeMp3` bên tham chiếu).
@@ -846,11 +937,12 @@ mod tests {
             quick_react_default: "/-heart".into(),
             quick_react_bar: default_quick_react_bar(),
             download_dir: String::new(),
+            ..Default::default()
         };
         let json = serde_json::to_string(&s).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         let obj = v.as_object().unwrap();
-        assert_eq!(obj.len(), 23);
+        assert_eq!(obj.len(), 31);
         assert_eq!(v["theme"], "light");
         assert_eq!(v["lang"], "en");
         assert_eq!(v["font_size"], "lg");
@@ -897,6 +989,42 @@ mod tests {
         }));
         assert_eq!(rejected.theme, "light");
         assert_eq!(rejected.font_size, "lg");
+    }
+
+    #[test]
+    fn backup_settings_patch_validates_hhmm_and_keep_last() {
+        let base = ShellSettings::default();
+        assert_eq!(base.backup_daily_time, "23:00");
+        assert_eq!(base.backup_keep_last, 7);
+        assert!(!base.backup_daily_enabled);
+
+        let patched = base.merged_with_patch(&serde_json::json!({
+            "backup_daily_enabled": true,
+            "backup_daily_time": "7:05",
+            "backup_keep_last": 120,
+            "backup_include_files": true,
+            "backup_prefetch_missing_media": true,
+            "backup_dir": "D:\\Backups\\Zalo\\",
+            "backup_last_run_date": "2026-12-14",
+            "backup_last_status": "  Thành công: 100 tin  ",
+        }));
+        assert!(patched.backup_daily_enabled);
+        assert_eq!(patched.backup_daily_time, "07:05");
+        assert_eq!(patched.backup_keep_last, 90);
+        assert!(patched.backup_include_files);
+        assert!(patched.backup_prefetch_missing_media);
+        assert_eq!(patched.backup_dir, "D:\\Backups\\Zalo");
+        assert_eq!(patched.backup_last_run_date, "2026-12-14");
+        assert_eq!(patched.backup_last_status, "Thành công: 100 tin");
+
+        let invalid = patched.merged_with_patch(&serde_json::json!({
+            "backup_daily_time": "25:99",
+            "backup_keep_last": 0,
+            "backup_last_run_date": "not-a-date",
+        }));
+        assert_eq!(invalid.backup_daily_time, "07:05");
+        assert_eq!(invalid.backup_keep_last, 1);
+        assert_eq!(invalid.backup_last_run_date, "2026-12-14");
     }
 
     #[test]

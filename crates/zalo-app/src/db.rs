@@ -7369,6 +7369,225 @@ fn merge_call_content(old: &str, new: &str) -> String {
         Some((before_bytes, after_bytes))
     }
 
+    /// Tạo bản snapshot SQLite thuần nhất quán từ `read_conn` (WAL MVCC) vào tệp đích tạm,
+    /// kiểm tra toàn vẹn (`PRAGMA quick_check`) và thu gọn theo `thread_ids` nếu backup chọn lọc.
+    pub fn snapshot_to_plaintext_file(
+        &self,
+        dest: &Path,
+        thread_ids: Option<&[String]>,
+    ) -> Result<(u64, u64), String> {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            crate::vault::set_dir_mode_0700(parent);
+        }
+        let _ = std::fs::remove_file(dest);
+        remove_sqlite_sidecars(dest);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(dest)
+                .map_err(|e| format!("tạo snapshot tạm 0600 {}: {e}", dest.display()))?;
+        }
+
+        let escaped_dest = dest.to_string_lossy().replace('\'', "''");
+        {
+            let src_conn = self.lock()?;
+            let _ = src_conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
+            let attach_sql = format!("ATTACH DATABASE '{escaped_dest}' AS plain KEY '';");
+            src_conn
+                .execute_batch(&attach_sql)
+                .map_err(|e| format!("attach snapshot tạm: {e}"))?;
+            let export_res = src_conn.query_row("SELECT sqlcipher_export('plain');", [], |_| Ok(()));
+            let _ = src_conn.execute_batch("DETACH DATABASE plain;");
+            if let Err(e) = export_res {
+                let _ = std::fs::remove_file(dest);
+                remove_sqlite_sidecars(dest);
+                return Err(format!("sqlcipher_export snapshot thất bại: {e}"));
+            }
+        }
+
+        let dst_conn = rusqlite::Connection::open(dest)
+            .map_err(|e| format!("mở lại snapshot tạm {}: {e}", dest.display()))?;
+        let _ = dst_conn.busy_timeout(std::time::Duration::from_millis(5000));
+
+        // Loại bỏ dữ liệu không cần cho xem lại / lọc theo danh sách hội thoại nếu có.
+        if let Some(tids) = thread_ids {
+            let keep: std::collections::HashSet<&str> =
+                tids.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+            let all_tids: Vec<String> = dst_conn
+                .prepare("SELECT id FROM conversations")
+                .and_then(|mut s| {
+                    let rows = s.query_map([], |r| r.get::<_, String>(0))?;
+                    Ok(rows.flatten().collect())
+                })
+                .unwrap_or_default();
+            let _ = dst_conn.execute_batch("BEGIN IMMEDIATE");
+            for tid in all_tids {
+                if !keep.contains(tid.as_str()) {
+                    let _ = dst_conn.execute(
+                        "DELETE FROM messages WHERE thread_id = ?1",
+                        rusqlite::params![tid],
+                    );
+                    let _ = dst_conn.execute(
+                        "DELETE FROM conversations WHERE id = ?1",
+                        rusqlite::params![tid],
+                    );
+                    let _ = dst_conn.execute(
+                        "DELETE FROM local_files WHERE thread_id = ?1",
+                        rusqlite::params![tid],
+                    );
+                    let _ = dst_conn.execute(
+                        "DELETE FROM conv_msg_status WHERE thread_id = ?1",
+                        rusqlite::params![tid],
+                    );
+                }
+            }
+            let _ = dst_conn.execute_batch("COMMIT");
+        }
+
+        let _ = dst_conn.execute(
+            "DELETE FROM settings WHERE key IN ('sync_cursor','sync_state','deleted_msg_ids')",
+            [],
+        );
+        let _ = dst_conn.execute_batch("VACUUM;");
+
+        let qc: String = dst_conn
+            .query_row("PRAGMA quick_check;", [], |r| r.get(0))
+            .map_err(|e| format!("quick_check snapshot: {e}"))?;
+        if !qc.eq_ignore_ascii_case("ok") {
+            drop(dst_conn);
+            let _ = std::fs::remove_file(dest);
+            return Err(format!("snapshot DB không đạt quick_check: {qc}"));
+        }
+
+        let msg_count: i64 = dst_conn
+            .query_row(
+                "SELECT COUNT(*) FROM messages WHERE COALESCE(trashed,0)=0",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+        let conv_count: i64 = dst_conn
+            .query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0))
+            .unwrap_or(0);
+
+        drop(dst_conn);
+        remove_sqlite_sidecars(dest);
+        crate::vault::set_file_mode_0600(dest);
+        Ok((msg_count.max(0) as u64, conv_count.max(0) as u64))
+    }
+
+    /// Liệt kê các tệp trong `local_files` (tuỳ chọn lọc theo `thread_ids` và loại tệp).
+    pub fn list_local_files_for_backup(
+        &self,
+        thread_ids: Option<&[String]>,
+    ) -> Vec<LocalFileRow> {
+        let keep: Option<std::collections::HashSet<&str>> = thread_ids.map(|tids| {
+            tids.iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect()
+        });
+        self.with_read(|conn| {
+            let mut stmt = match conn.prepare(
+                "SELECT file_key, thread_id, msg_id, kind, file_name, local_path,
+                        size_bytes, downloaded_at, last_accessed_at
+                 FROM local_files ORDER BY downloaded_at ASC",
+            ) {
+                Ok(s) => s,
+                Err(_) => return Vec::new(),
+            };
+            stmt.query_map([], |r| {
+                Ok(LocalFileRow {
+                    file_key: r.get(0)?,
+                    thread_id: r.get(1)?,
+                    msg_id: r.get(2)?,
+                    kind: r.get(3)?,
+                    file_name: r.get(4)?,
+                    local_path: r.get(5)?,
+                    size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
+                    downloaded_at: r.get(7)?,
+                    last_accessed_at: r.get(8)?,
+                })
+            })
+            .ok()
+            .map(|iter| {
+                iter.flatten()
+                    .filter(|row| match &keep {
+                        Some(set) => set.contains(row.thread_id.trim()),
+                        None => true,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Liệt kê các tin nhắn media chưa tải về kho `local_files` để tuỳ chọn tải bù trước backup.
+    pub fn list_media_rows_for_prefetch(
+        &self,
+        thread_ids: Option<&[String]>,
+        include_files: bool,
+        limit: usize,
+    ) -> Vec<(String, String, String, String, i64, String, String)> {
+        let keep: Option<std::collections::HashSet<&str>> = thread_ids.map(|tids| {
+            tids.iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect()
+        });
+        let sql = if include_files {
+            "SELECT thread_id, COALESCE(msg_type,''), text, COALESCE(content,''), ts,
+                    COALESCE(msg_id,''), COALESCE(cli_msg_id,'')
+             FROM messages
+             WHERE msg_type IN ('chat.photo','chat.doodle','chat.video.msg','chat.video','chat.video.live.msg','share.file','chat.file')
+               AND COALESCE(trashed,0)=0 AND COALESCE(hidden,0)=0
+             ORDER BY ts DESC, id DESC LIMIT ?1"
+        } else {
+            "SELECT thread_id, COALESCE(msg_type,''), text, COALESCE(content,''), ts,
+                    COALESCE(msg_id,''), COALESCE(cli_msg_id,'')
+             FROM messages
+             WHERE msg_type IN ('chat.photo','chat.doodle','chat.video.msg','chat.video','chat.video.live.msg')
+               AND COALESCE(trashed,0)=0 AND COALESCE(hidden,0)=0
+             ORDER BY ts DESC, id DESC LIMIT ?1"
+        };
+        self.with_read(|conn| {
+            let mut stmt = match conn.prepare(sql) {
+                Ok(s) => s,
+                Err(_) => return Vec::new(),
+            };
+            stmt.query_map(rusqlite::params![limit as i64], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                ))
+            })
+            .ok()
+            .map(|iter| {
+                iter.flatten()
+                    .filter(|row| match &keep {
+                        Some(set) => set.contains(row.0.trim()),
+                        None => true,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
 #[cfg(test)]
     fn count_messages(&self, thread_id: &str) -> i64 {
         let conn = self.lock().expect("db lock");
@@ -7379,6 +7598,193 @@ fn merge_call_content(old: &str, new: &str) -> String {
         )
         .unwrap_or(0)
     }
+}
+
+/// Dòng hội thoại đọc từ bản backup SQLite offline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BackupConvRow {
+    pub id: String,
+    pub name: String,
+    pub conv_type: String,
+    pub last_ts: i64,
+    pub last_text: String,
+    pub msg_count: u64,
+}
+
+/// Dòng tin nhắn đọc từ bản backup SQLite offline.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BackupMsgRow {
+    pub id: i64,
+    pub thread_id: String,
+    pub direction: String,
+    pub sender: String,
+    pub text: String,
+    pub msg_type: String,
+    pub content: String,
+    pub msg_id: String,
+    pub ts: i64,
+}
+
+pub fn open_readonly_sqlite(path: &Path) -> Result<rusqlite::Connection, String> {
+    let conn = rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|e| format!("không mở được SQLite backup: {e}"))?;
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(3000));
+    Ok(conn)
+}
+
+pub fn query_backup_conversations(conn: &rusqlite::Connection) -> Vec<BackupConvRow> {
+    let mut stmt = match conn.prepare(
+        "SELECT c.id,
+                CASE WHEN TRIM(COALESCE(c.name,'')) != '' THEN c.name
+                     ELSE COALESCE((SELECT u.name FROM user_names u WHERE u.uid = c.id), c.id)
+                END AS display_name,
+                COALESCE(c.conv_type, 'unknown'),
+                COALESCE(c.last_ts, 0),
+                COALESCE(c.last_text, ''),
+                (SELECT COUNT(*) FROM messages m WHERE m.thread_id = c.id AND COALESCE(m.trashed,0)=0) AS cnt
+         FROM conversations c
+         ORDER BY c.last_ts DESC, c.updated_at DESC",
+    ) {
+        Ok(s) => s,
+        Err(_) => return Vec::new(),
+    };
+    stmt.query_map([], |r| {
+        Ok(BackupConvRow {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            conv_type: r.get(2)?,
+            last_ts: r.get(3)?,
+            last_text: r.get(4)?,
+            msg_count: r.get::<_, i64>(5)?.max(0) as u64,
+        })
+    })
+    .ok()
+    .map(|iter| iter.flatten().collect())
+    .unwrap_or_default()
+}
+
+pub fn query_backup_messages(
+    conn: &rusqlite::Connection,
+    thread_id: &str,
+    search: Option<&str>,
+    limit: usize,
+    offset: usize,
+) -> Vec<BackupMsgRow> {
+    let tid = thread_id.trim();
+    let q = search.map(str::trim).unwrap_or("");
+    let limit_i = limit.clamp(1, 500) as i64;
+    let offset_i = offset as i64;
+
+    let mut rows: Vec<BackupMsgRow> = if q.is_empty() {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id, thread_id, direction, COALESCE(sender,''), text,
+                    COALESCE(msg_type,''), COALESCE(content,''), COALESCE(msg_id,''), ts
+             FROM messages
+             WHERE thread_id = ?1 AND COALESCE(trashed,0)=0
+             ORDER BY ts DESC, id DESC
+             LIMIT ?2 OFFSET ?3",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map(rusqlite::params![tid, limit_i, offset_i], |r| {
+            Ok(BackupMsgRow {
+                id: r.get(0)?,
+                thread_id: r.get(1)?,
+                direction: r.get(2)?,
+                sender: r.get(3)?,
+                text: r.get(4)?,
+                msg_type: r.get(5)?,
+                content: r.get(6)?,
+                msg_id: r.get(7)?,
+                ts: r.get(8)?,
+            })
+        })
+        .ok()
+        .map(|it| it.flatten().collect())
+        .unwrap_or_default()
+    } else {
+        // Thử FTS5 tiếng Việt trước; fallback LIKE nếu câu truy vấn có ký tự đặc biệt hoặc DB không có FTS5.
+        let fts_rows = if let Some(fts_q) = build_fts5_query(q) {
+            conn.prepare(
+                "SELECT m.id, m.thread_id, m.direction, COALESCE(m.sender,''), m.text,
+                        COALESCE(m.msg_type,''), COALESCE(m.content,''), COALESCE(m.msg_id,''), m.ts
+                 FROM messages_fts f
+                 JOIN messages m ON m.id = f.rowid
+                 WHERE f.messages_fts MATCH ?1 AND m.thread_id = ?2 AND COALESCE(m.trashed,0)=0
+                 ORDER BY m.ts DESC, m.id DESC
+                 LIMIT ?3 OFFSET ?4",
+            )
+            .ok()
+            .and_then(|mut s| {
+                s.query_map(rusqlite::params![fts_q, tid, limit_i, offset_i], |r| {
+                    Ok(BackupMsgRow {
+                        id: r.get(0)?,
+                        thread_id: r.get(1)?,
+                        direction: r.get(2)?,
+                        sender: r.get(3)?,
+                        text: r.get(4)?,
+                        msg_type: r.get(5)?,
+                        content: r.get(6)?,
+                        msg_id: r.get(7)?,
+                        ts: r.get(8)?,
+                    })
+                })
+                .ok()
+                .map(|it| it.flatten().collect::<Vec<_>>())
+            })
+        } else {
+            None
+        };
+
+        if let Some(list) = fts_rows.filter(|v| !v.is_empty()) {
+            list
+        } else {
+            let needle_folded = fold_vi_diacritics(q);
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT id, thread_id, direction, COALESCE(sender,''), text,
+                        COALESCE(msg_type,''), COALESCE(content,''), COALESCE(msg_id,''), ts
+                 FROM messages
+                 WHERE thread_id = ?1 AND COALESCE(trashed,0)=0
+                 ORDER BY ts DESC, id DESC
+                 LIMIT 10000",
+            ) else {
+                return Vec::new();
+            };
+            let matched: Vec<BackupMsgRow> = stmt
+                .query_map(rusqlite::params![tid], |r| {
+                    Ok(BackupMsgRow {
+                        id: r.get(0)?,
+                        thread_id: r.get(1)?,
+                        direction: r.get(2)?,
+                        sender: r.get(3)?,
+                        text: r.get(4)?,
+                        msg_type: r.get(5)?,
+                        content: r.get(6)?,
+                        msg_id: r.get(7)?,
+                        ts: r.get(8)?,
+                    })
+                })
+                .ok()
+                .map(|it| {
+                    it.flatten()
+                        .filter(|m| {
+                            !needle_folded.is_empty()
+                                && fold_vi_diacritics(&m.text).contains(&needle_folded)
+                        })
+                        .skip(offset)
+                        .take(limit)
+                        .collect()
+                })
+                .unwrap_or_default();
+            matched
+        }
+    };
+
+    rows.reverse();
+    rows
 }
 
 /// Một dòng registry hội thoại (`conversations`). Không chứa secret;

@@ -1,6 +1,7 @@
 //! Root GPUI Shell và điều phối toàn bộ giao diện Zalux (3-pane + Login + Overlays + Cửa sổ cuộc gọi).
 
 pub mod active_call_window;
+pub mod backup_panel;
 pub mod bubbles;
 pub mod call;
 pub mod call_window;

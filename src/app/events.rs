@@ -177,6 +177,7 @@ pub fn boot_session(store: Entity<AppStore>, cx: &mut App) {
                     load_emoji(store.clone(), cx);
                     load_me(store.clone(), cx);
                     chat_actions::load_threads(store.clone(), cx);
+                    crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
                 }
             });
             // Bảo trì lưu trữ & tối ưu DB âm thầm 1 lần sau khi UI đã khởi động xong (3s).
@@ -316,6 +317,7 @@ pub fn reset_session(store: Entity<AppStore>, cx: &mut App) {
         s.rail_tab = 0;
         s.side_tab = 0;
         s.contacts_tab = 0;
+        crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
         s.sync_unread_badge();
         cx.emit(AppEvent::ComposerSetDraft(String::new()));
         cx.emit(AppEvent::SyncIncomingCallWindow(None));
@@ -647,6 +649,7 @@ fn handle_qr_done(store: &Entity<AppStore>, payload: Value, cx: &mut App) {
         s.rail_tab = 0;
         s.side_tab = 0;
         s.contacts_tab = 0;
+        crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
         let lang = s.lang();
         if auto_sync {
             s.sync_open = true;

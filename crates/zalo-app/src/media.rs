@@ -2260,7 +2260,7 @@ fn media_from_rows_with_ts(
     media_from_rows_with_meta(with_meta, data_dir)
 }
 
-fn media_from_rows_with_meta(
+pub(crate) fn media_from_rows_with_meta(
     rows: Vec<(String, String, String, i64, String, String)>,
     data_dir: Option<&Path>,
 ) -> Value {
@@ -2720,7 +2720,7 @@ fn legacy_short_key_hash(key: &str) -> String {
     format!("{:012x}", h.finish() & 0xffff_ffff_ffff)
 }
 
-fn sanitize_thread_dir(thread_id: &str) -> String {
+pub(crate) fn sanitize_thread_dir(thread_id: &str) -> String {
     let clean: String = thread_id
         .trim()
         .chars()

@@ -1407,12 +1407,47 @@ impl SettingsModalView {
                                         cx.stop_propagation();
                                         st_stor.update(cx, |s, cx| {
                                             s.settings_open = false;
+                                            s.storage_modal_tab = 0;
                                             s.storage_modal_open = true;
                                             cx.notify();
                                         });
                                     })
                                     .child(icon(IconKind::PieChart, 12.5, pie_fg))
                                     .child(t(lang, "Dung lượng", "Storage"))
+                            })
+                            .child({
+                                let st_bak = self.store.clone();
+                                div()
+                                    .id("set-open-backup")
+                                    .px(px(9.0))
+                                    .py(px(5.0))
+                                    .rounded(px(7.0))
+                                    .bg(hexa(0x0ea5e9, if pal.is_dark { 0.16 } else { 0.09 }))
+                                    .border_1()
+                                    .border_color(hexa(0x0ea5e9, 0.28))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.0))
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if pal.is_dark { hex(0x38bdf8) } else { hex(0x0284c7) })
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(hexa(0x0ea5e9, if pal.is_dark { 0.24 } else { 0.16 })))
+                                    .on_click(move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        st_bak.update(cx, |s, cx| {
+                                            s.settings_open = false;
+                                            s.storage_modal_tab = 1;
+                                            s.storage_modal_open = true;
+                                            cx.notify();
+                                        });
+                                    })
+                                    .child(icon(
+                                        IconKind::Shield,
+                                        12.5,
+                                        if pal.is_dark { hex(0x38bdf8) } else { hex(0x0284c7) },
+                                    ))
+                                    .child(t(lang, "Sao lưu & Xem lại", "Backup & Viewer"))
                             }),
                     )
             })

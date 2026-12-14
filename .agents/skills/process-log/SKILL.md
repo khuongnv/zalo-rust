@@ -47,5 +47,6 @@ Call `ask_question` after reporting:
 - Question: `"Đã hoàn tất thực thi. Chọn bước tiếp theo:"`
 - Options:
   1. `"(Recommended) Commit & Push (/git-sync)"` → load and run `git-sync`.
-  2. `"Chỉnh sửa/vá thêm nếu phát sinh (/fix-log)"` → load and run `fix-log`.
-  3. `"Hoàn tất, chưa cần thao tác thêm"` → stop.
+  2. `"Phát hành bản build lên GitHub Release (/deploy-app)"` → load and run `deploy-app`.
+  3. `"Chỉnh sửa/vá thêm nếu phát sinh (/fix-log)"` → load and run `fix-log`.
+  4. `"Hoàn tất, chưa cần thao tác thêm"` → stop.

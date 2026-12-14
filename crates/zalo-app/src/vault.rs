@@ -202,6 +202,50 @@ pub fn current_db_key_hex(uid: &str) -> Option<String> {
     Some(derive_db_key_hex(&master, uid))
 }
 
+fn encrypt_with_subkey(
+    master: &[u8; 32],
+    info: &[u8],
+    aad: &[u8],
+    plain: &[u8],
+) -> Result<String, String> {
+    let key_bytes = derive_subkey(master, info);
+    let cipher =
+        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| format!("khởi tạo AES-GCM: {e}"))?;
+    let nonce_bytes = random_bytes::<12>()?;
+    let nonce = Nonce::from_slice(&nonce_bytes);
+    let ct = cipher
+        .encrypt(nonce, Payload { msg: plain, aad })
+        .map_err(|e| format!("mã hoá AES-GCM: {e}"))?;
+    let mut combined = Vec::with_capacity(12 + ct.len());
+    combined.extend_from_slice(&nonce_bytes);
+    combined.extend_from_slice(&ct);
+    Ok(base64::engine::general_purpose::STANDARD.encode(combined))
+}
+
+fn decrypt_with_subkey(
+    master: &[u8; 32],
+    info: &[u8],
+    aad: &[u8],
+    encoded: &str,
+) -> Result<Vec<u8>, String> {
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(encoded.trim())
+        .map_err(|e| format!("giải mã base64: {e}"))?;
+    if raw.len() <= 12 {
+        return Err("dữ liệu mã hoá quá ngắn".to_string());
+    }
+    let (nonce_bytes, ct) = raw.split_at(12);
+    let key_bytes = derive_subkey(master, info);
+    let cipher =
+        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| format!("khởi tạo AES-GCM: {e}"))?;
+    cipher
+        .decrypt(
+            Nonce::from_slice(nonce_bytes),
+            Payload { msg: ct, aad },
+        )
+        .map_err(|_| "không giải mã được dữ liệu (khoá Keyring không khớp hoặc tệp bị sửa)".to_string())
+}
+
 /// Mã hoá `{secret_key, cookies}` bằng AES-256-GCM (AAD = `uid`), trả về chuỗi base64 (`nonce || ct`).
 pub fn encrypt_session_secrets(
     master: &[u8; 32],
@@ -209,29 +253,12 @@ pub fn encrypt_session_secrets(
     secret_key: &str,
     cookies: &str,
 ) -> Result<String, String> {
-    let key_bytes = derive_subkey(master, b"session-v1");
-    let cipher =
-        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| format!("khởi tạo AES-GCM: {e}"))?;
-    let nonce_bytes = random_bytes::<12>()?;
-    let nonce = Nonce::from_slice(&nonce_bytes);
     let plain = serde_json::to_vec(&SessionSecretsPayload {
         secret_key: secret_key.to_string(),
         cookies: cookies.to_string(),
     })
     .map_err(|e| format!("mã hoá JSON phiên: {e}"))?;
-    let ct = cipher
-        .encrypt(
-            nonce,
-            Payload {
-                msg: &plain,
-                aad: uid.trim().as_bytes(),
-            },
-        )
-        .map_err(|e| format!("mã hoá AES-GCM phiên: {e}"))?;
-    let mut combined = Vec::with_capacity(12 + ct.len());
-    combined.extend_from_slice(&nonce_bytes);
-    combined.extend_from_slice(&ct);
-    Ok(base64::engine::general_purpose::STANDARD.encode(combined))
+    encrypt_with_subkey(master, b"session-v1", uid.trim().as_bytes(), &plain)
 }
 
 /// Giải mã `encrypted_secrets` từ `session.json`, trả về `(secret_key, cookies)`.
@@ -240,28 +267,104 @@ pub fn decrypt_session_secrets(
     uid: &str,
     encoded: &str,
 ) -> Result<(String, String), String> {
-    let raw = base64::engine::general_purpose::STANDARD
-        .decode(encoded.trim())
-        .map_err(|e| format!("giải mã base64 phiên: {e}"))?;
-    if raw.len() <= 12 {
-        return Err("dữ liệu phiên mã hoá quá ngắn".to_string());
-    }
-    let (nonce_bytes, ct) = raw.split_at(12);
-    let key_bytes = derive_subkey(master, b"session-v1");
-    let cipher =
-        Aes256Gcm::new_from_slice(&key_bytes).map_err(|e| format!("khởi tạo AES-GCM: {e}"))?;
-    let plain = cipher
-        .decrypt(
-            Nonce::from_slice(nonce_bytes),
-            Payload {
-                msg: ct,
-                aad: uid.trim().as_bytes(),
-            },
-        )
-        .map_err(|_| "không giải mã được phiên (khoá Keyring không khớp hoặc tệp bị sửa)".to_string())?;
+    let plain = decrypt_with_subkey(master, b"session-v1", uid.trim().as_bytes(), encoded)?;
     let parsed: SessionSecretsPayload =
         serde_json::from_slice(&plain).map_err(|e| format!("JSON phiên giải mã lỗi: {e}"))?;
     Ok((parsed.secret_key, parsed.cookies))
+}
+
+/// Dẫn xuất khoá 256-bit từ mật khẩu người dùng + salt 16 byte bằng Argon2id (OWASP params).
+pub fn derive_key_argon2id(passphrase: &str, salt: &[u8; 16]) -> Result<[u8; 32], String> {
+    let mut out = [0u8; 32];
+    argon2id_engine()
+        .hash_password_into(passphrase.as_bytes(), salt, &mut out)
+        .map_err(|e| format!("Argon2id KDF lỗi: {e}"))?;
+    Ok(out)
+}
+
+fn scheduled_backup_key_path(data_dir: &Path, uid: &str) -> Option<std::path::PathBuf> {
+    crate::db::account_dir(data_dir, uid).map(|d| d.join("backup-key.enc"))
+}
+
+/// Bọc mật khẩu backup lịch hằng ngày bằng `master_key` (OS Keyring → HKDF `backup-pass-v1:<uid>` → AES-256-GCM).
+pub fn store_scheduled_backup_passphrase_with_master(
+    master: &[u8; 32],
+    data_dir: &Path,
+    uid: &str,
+    passphrase: &str,
+) -> Result<(), String> {
+    let uid = uid.trim();
+    if passphrase.chars().count() < 8 {
+        return Err("Mật khẩu backup cần tối thiểu 8 ký tự".to_string());
+    }
+    let path = scheduled_backup_key_path(data_dir, uid)
+        .ok_or_else(|| "UID tài khoản không hợp lệ".to_string())?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        set_dir_mode_0700(parent);
+    }
+    let info = format!("backup-pass-v1:{uid}");
+    let encoded = encrypt_with_subkey(master, info.as_bytes(), uid.as_bytes(), passphrase.as_bytes())?;
+    let tmp = path.with_extension("enc.tmp");
+    std::fs::write(&tmp, encoded.as_bytes()).map_err(|e| format!("ghi backup-key tạm: {e}"))?;
+    set_file_mode_0600(&tmp);
+    std::fs::rename(&tmp, &path).map_err(|e| format!("lưu backup-key: {e}"))?;
+    set_file_mode_0600(&path);
+    Ok(())
+}
+
+pub fn load_scheduled_backup_passphrase_with_master(
+    master: &[u8; 32],
+    data_dir: &Path,
+    uid: &str,
+) -> Result<Option<String>, String> {
+    let uid = uid.trim();
+    let Some(path) = scheduled_backup_key_path(data_dir, uid) else {
+        return Ok(None);
+    };
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Ok(None);
+    };
+    let info = format!("backup-pass-v1:{uid}");
+    let bytes = decrypt_with_subkey(master, info.as_bytes(), uid.as_bytes(), &raw)?;
+    let pass = String::from_utf8(bytes)
+        .map_err(|_| "Mật khẩu backup đã lưu không hợp lệ UTF-8".to_string())?;
+    Ok(Some(pass))
+}
+
+pub fn store_scheduled_backup_passphrase(
+    data_dir: &Path,
+    uid: &str,
+    passphrase: &str,
+) -> Result<(), String> {
+    let master = try_load_or_create_master_key()
+        .map_err(|e| format!("OS Keyring chưa sẵn sàng để lưu mật khẩu lịch backup: {e}"))?;
+    store_scheduled_backup_passphrase_with_master(&master, data_dir, uid, passphrase)
+}
+
+pub fn load_scheduled_backup_passphrase(
+    data_dir: &Path,
+    uid: &str,
+) -> Result<Option<String>, String> {
+    let Some(path) = scheduled_backup_key_path(data_dir, uid) else {
+        return Ok(None);
+    };
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let master = try_load_or_create_master_key()
+        .map_err(|e| format!("Không mở được OS Keyring để đọc mật khẩu backup: {e}"))?;
+    load_scheduled_backup_passphrase_with_master(&master, data_dir, uid)
+}
+
+pub fn has_scheduled_backup_passphrase(data_dir: &Path, uid: &str) -> bool {
+    scheduled_backup_key_path(data_dir, uid).is_some_and(|p| p.is_file())
+}
+
+pub fn clear_scheduled_backup_passphrase(data_dir: &Path, uid: &str) {
+    if let Some(path) = scheduled_backup_key_path(data_dir, uid) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 fn argon2id_engine() -> Argon2<'static> {
@@ -382,7 +485,7 @@ pub fn harden_data_dir(data_dir: &Path) {
                 for sub in ["files", "thumbs"] {
                     set_dir_mode_0700(&p.join(sub));
                 }
-                for f in ["sync.log", "zalo-lite.db", "zalo-lite.db-wal", "zalo-lite.db-shm"] {
+                for f in ["sync.log", "backup-key.enc", "zalo-lite.db", "zalo-lite.db-wal", "zalo-lite.db-shm"] {
                     set_file_mode_0600(&p.join(f));
                 }
             }

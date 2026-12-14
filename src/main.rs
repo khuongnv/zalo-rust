@@ -588,6 +588,7 @@ fn main() {
         app::events::start_event_pump(store.clone(), cx);
         app::events::start_periodic_refresh(store.clone(), cx);
         app::updater_actions::start_background_update_check(store.clone(), cx);
+        app::backup_actions::start_daily_backup_scheduler(store.clone(), cx);
         app::events::boot_session(store.clone(), cx);
 
         // Mặc định đóng cửa sổ (nút X) thu gọn xuống khay hệ thống khi `minimize_to_tray` bật và
