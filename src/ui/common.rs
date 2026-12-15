@@ -474,6 +474,29 @@ pub fn resolve_person_identity(
         take_name(&mut name, &store.me.name);
         take_av(&mut avatar, &store.me.avatar);
     }
+    // Ưu tiên tên danh bạ điện thoại / tên gợi nhớ trước mọi nguồn tên gốc Zalo từ nhóm.
+    if !key.is_empty() {
+        if let Some(al) = store
+            .aliases
+            .get(key)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            take_name(&mut name, al);
+        } else if let Some(th) = store
+            .threads
+            .iter()
+            .find(|t| t.id == key && !t.group && !t.alias.trim().is_empty())
+        {
+            take_name(&mut name, &th.alias);
+        } else if let Some(fr) = store
+            .friends
+            .iter()
+            .find(|f| f.uid == key && !f.alias.trim().is_empty())
+        {
+            take_name(&mut name, &fr.alias);
+        }
+    }
     if let Some(ex) = extra.get(key) {
         take_name(&mut name, &ex.name);
         take_av(&mut avatar, &ex.avatar);
@@ -2053,5 +2076,24 @@ mod tests {
     #[test]
     fn avatar_bg_is_deterministic() {
         assert_eq!(avatar_bg("Nguyễn Văn A"), avatar_bg("Nguyễn Văn A"));
+    }
+
+    #[test]
+    fn resolve_person_identity_prefers_phonebook_alias_over_raw_profile() {
+        let mut store = AppStore::new();
+        store
+            .aliases
+            .insert("123456".to_string(), "Anh Khang Cty".to_string());
+        let mut extra = HashMap::new();
+        extra.insert(
+            "123456".to_string(),
+            api::UserMini {
+                name: "Khang Nguyen Zalo".to_string(),
+                avatar: "https://cdn.zalo.me/av.jpg".to_string(),
+            },
+        );
+        let (name, av) = resolve_person_identity(&store, "123456", "Khang", &extra);
+        assert_eq!(name, "Anh Khang Cty");
+        assert_eq!(av, "https://cdn.zalo.me/av.jpg");
     }
 }

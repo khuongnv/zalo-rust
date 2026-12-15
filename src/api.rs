@@ -77,6 +77,8 @@ pub fn session_cookie_header() -> String {
 pub struct Thread {
     pub id: String,
     pub name: String,
+    /// Tên gợi nhớ / tên danh bạ điện thoại (`alias` / `pbName`), rỗng nếu chưa đặt.
+    pub alias: String,
     pub last: String,
     pub avatar: String,
     pub group: bool,
@@ -799,6 +801,7 @@ pub fn threads_local_instant() -> Vec<Thread> {
             } else {
                 None
             };
+            let alias_val = alias.clone().unwrap_or_default();
             let name = if let Some(al) = alias {
                 al
             } else if !r.name.trim().is_empty() {
@@ -848,6 +851,7 @@ pub fn threads_local_instant() -> Vec<Thread> {
             Thread {
                 id: r.id,
                 name,
+                alias: alias_val,
                 last,
                 avatar: r.avatar,
                 group: is_group,
@@ -4954,6 +4958,7 @@ fn thread_from_value(v: &Value, pin_ids: &[String], mute_ids: &[String]) -> Thre
         presence: str_of(v, "presence"),
         last: str_of(v, "last"),
         name: str_of(v, "name"),
+        alias: str_of(v, "alias"),
         id,
         last_reaction: None,
     }
@@ -5009,6 +5014,7 @@ pub async fn update_own_profile(name: &str, gender: i64, dob: &str) -> Result<()
 pub struct FriendItem {
     pub uid: String,
     pub name: String,
+    pub alias: String,
     pub zalo_name: String,
     pub avatar: String,
     pub status: String,
@@ -5079,6 +5085,7 @@ pub async fn friends_list_refresh(force: bool) -> Result<Vec<FriendItem>, String
         .map(|v| FriendItem {
             uid: str_of(&v, "uid"),
             name: str_of(&v, "name"),
+            alias: str_of(&v, "alias"),
             zalo_name: str_of(&v, "zalo_name"),
             avatar: str_of(&v, "avatar"),
             status: str_of(&v, "status"),
@@ -5087,6 +5094,11 @@ pub async fn friends_list_refresh(force: bool) -> Result<Vec<FriendItem>, String
             sdob: str_of(&v, "sdob"),
         })
         .collect())
+}
+
+/// Đọc nhanh bản đồ `uid -> tên gợi nhớ / danh bạ ĐT` đã lưu trong SQLite `settings('user_aliases')`.
+pub fn cached_user_aliases() -> HashMap<String, String> {
+    core().db.user_aliases_map()
 }
 
 pub async fn probe_all_apis() -> Value {

@@ -574,6 +574,7 @@ pub async fn hydrate_threads_local_instant_async(store: Entity<AppStore>, cx: &m
         store.update(cx, |s, cx| {
             s.conv_labels = labels;
             s.threads = local;
+            s.rebuild_aliases_from_lists();
             s.sync_unread_badge();
             cx.notify();
         });
@@ -781,6 +782,7 @@ pub async fn load_threads_async(store: Entity<AppStore>, cx: &mut AsyncApp) {
                     if changed {
                         s.conv_labels = labels;
                         s.threads = list;
+                        s.rebuild_aliases_from_lists();
                         if active.is_some() && !active_exists {
                             s.active = None;
                         }

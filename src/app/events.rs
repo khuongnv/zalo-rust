@@ -1487,22 +1487,33 @@ fn handle_contacts_synced(store: &Entity<AppStore>, payload: Value, cx: &mut App
         .get("groups_count")
         .and_then(|x| x.as_u64())
         .unwrap_or(0);
-    let sess_gen = store.update(cx, |s, cx| {
+    let (sess_gen, active_is_group) = store.update(cx, |s, cx| {
         if !s.logged_in {
-            return None;
+            return (None, false);
         }
+        let is_grp = s
+            .active
+            .as_ref()
+            .and_then(|aid| s.threads.iter().find(|t| t.id == *aid))
+            .map(|t| t.group)
+            .unwrap_or(false);
         s.contacts_syncing = false;
+        s.aliases = api::cached_user_aliases();
+        s.friends_rev = s.friends_rev.wrapping_add(1);
         s.contacts_sync_summary = if s.lang().is_en() {
             format!("{friends_cnt} friends · {groups_cnt} groups")
         } else {
             format!("{friends_cnt} bạn bè · {groups_cnt} nhóm")
         };
         cx.notify();
-        Some(s.session_gen)
+        (Some(s.session_gen), is_grp)
     });
     if sess_gen.is_some() {
         refresh_friends_silent(store.clone(), cx);
         chat_actions::load_threads(store.clone(), cx);
+        if active_is_group {
+            crate::app::social_actions::load_info_now(store.clone(), cx);
+        }
     }
 }
 
@@ -1559,6 +1570,8 @@ fn refresh_friends_silent(store: Entity<AppStore>, cx: &mut App) {
             }
             if let Ok(list) = friends_res {
                 s.friends = list;
+                s.friends_rev = s.friends_rev.wrapping_add(1);
+                s.rebuild_aliases_from_lists();
             }
             if let Ok(list) = inc_res {
                 s.incoming_reqs = list;

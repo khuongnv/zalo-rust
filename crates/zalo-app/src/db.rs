@@ -3536,6 +3536,8 @@ fn merge_call_content(old: &str, new: &str) -> String {
 
     /// Ghi nhớ tên hiển thị của uid (bỏ qua uid/name rỗng). Ghi đè tên cũ
     /// bằng tên mới để kết quả tìm bạn bè/history cập nhật dần.
+    /// Lưu (uid -> tên) từ push/tin nhắn realtime để điền cho reaction & history;
+    /// bảo vệ tên gợi nhớ/danh bạ điện thoại trong `settings('user_aliases')` khỏi bị `dName` gốc ghi đè.
     pub fn remember_user(&self, uid: &str, name: &str) {
         let uid = uid.trim();
         let name = name.trim();
@@ -3543,6 +3545,10 @@ fn merge_call_content(old: &str, new: &str) -> String {
             return;
         }
         if let Ok(conn) = self.lock() {
+            let aliases = user_aliases_from_conn(&conn);
+            if aliases.get(uid).is_some_and(|a| !a.trim().is_empty()) {
+                return;
+            }
             let _ = conn.execute(
                 "INSERT INTO user_names (uid, name) VALUES (?1, ?2)
                  ON CONFLICT(uid) DO UPDATE SET name = excluded.name",
@@ -3551,7 +3557,8 @@ fn merge_call_content(old: &str, new: &str) -> String {
         }
     }
 
-    /// Ghi lô hàng trăm `(uid, name)` trong đúng 1 transaction SQLite (dùng cho phase `conversation` sync).
+    /// Ghi lô hàng trăm `(uid, name)` trong đúng 1 transaction SQLite (dùng cho phase `conversation` sync),
+    /// giữ nguyên tên alias/điện thoại nếu đã có trong `user_aliases`.
     pub fn remember_users_batch(&self, pairs: &[(String, String)]) {
         if pairs.is_empty() {
             return;
@@ -3559,6 +3566,7 @@ fn merge_call_content(old: &str, new: &str) -> String {
         let Ok(mut conn) = self.lock() else {
             return;
         };
+        let aliases = user_aliases_from_conn(&conn);
         let Ok(tx) = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
             return;
         };
@@ -3572,10 +3580,30 @@ fn merge_call_content(old: &str, new: &str) -> String {
                 if u.is_empty() || n.is_empty() {
                     continue;
                 }
+                if aliases.get(u).is_some_and(|a| !a.trim().is_empty()) {
+                    continue;
+                }
                 let _ = stmt.execute(rusqlite::params![u, n]);
             }
         }
         let _ = tx.commit();
+    }
+
+    /// Bảng ánh xạ `uid -> tên gợi nhớ / tên danh bạ điện thoại` đã lưu cục bộ trong `settings('user_aliases')`.
+    pub fn user_aliases_map(&self) -> std::collections::HashMap<String, String> {
+        self.with_read(user_aliases_from_conn).unwrap_or_default()
+    }
+
+    /// Tra tên gợi nhớ / danh bạ điện thoại của một `uid` (nếu có).
+    pub fn user_alias_for(&self, uid: &str) -> Option<String> {
+        let key = uid.trim();
+        if key.is_empty() {
+            return None;
+        }
+        self.user_aliases_map()
+            .get(key)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
     }
 
     /// Toàn bộ uid → tên đã biết (dùng cho `history.reaction_users`).
@@ -8080,18 +8108,41 @@ fn deleted_msg_ids_from_conn(
     out
 }
 
+fn user_aliases_from_conn(conn: &rusqlite::Connection) -> std::collections::HashMap<String, String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM settings WHERE key = 'user_aliases'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .ok();
+    raw.and_then(|s| serde_json::from_str::<std::collections::HashMap<String, String>>(&s).ok())
+        .map(|m| {
+            m.into_iter()
+                .filter_map(|(k, v)| {
+                    let kt = k.trim().to_string();
+                    let vt = v.trim().to_string();
+                    (!kt.is_empty() && !vt.is_empty()).then_some((kt, vt))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn user_names_from_conn(conn: &rusqlite::Connection) -> std::collections::HashMap<String, String> {
     let mut out = std::collections::HashMap::new();
-    let Ok(mut stmt) = conn.prepare("SELECT uid, name FROM user_names") else {
-        return out;
-    };
-    let Ok(rows) = stmt.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    }) else {
-        return out;
-    };
-    for row in rows.flatten() {
-        out.insert(row.0, row.1);
+    if let Ok(mut stmt) = conn.prepare("SELECT uid, name FROM user_names") {
+        if let Ok(rows) = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        }) {
+            for row in rows.flatten() {
+                out.insert(row.0, row.1);
+            }
+        }
+    }
+    // Tên gợi nhớ / danh bạ điện thoại luôn được ưu tiên đè lên tên Zalo gốc khi đọc ra.
+    for (uid, alias) in user_aliases_from_conn(conn) {
+        out.insert(uid, alias);
     }
     out
 }
@@ -8639,6 +8690,23 @@ mod tests {
         assert_eq!(row["reaction_users"]["u2"], "");
         let row2 = rows.iter().find(|r| r["msgId"] == "m2").expect("m2");
         assert_eq!(row2["reaction_users"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn remember_user_does_not_overwrite_phonebook_alias() {
+        let dir = TempDir::new("alias-protect");
+        let db = Db::open(&dir.0).expect("open db");
+        db.set_setting("user_aliases", r#"{"u1":"Anh Khang ĐT"}"#);
+        db.remember_user("u1", "Khang Zalo Raw");
+        db.remember_users_batch(&[
+            ("u1".into(), "Khang Raw 2".into()),
+            ("u2".into(), "Bạn Mới".into()),
+        ]);
+        let names = db.user_names();
+        assert_eq!(names.get("u1").map(String::as_str), Some("Anh Khang ĐT"));
+        assert_eq!(names.get("u2").map(String::as_str), Some("Bạn Mới"));
+        assert_eq!(db.user_alias_for("u1").as_deref(), Some("Anh Khang ĐT"));
+        assert_eq!(db.user_alias_for("u2"), None);
     }
 
     #[test]

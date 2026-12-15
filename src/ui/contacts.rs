@@ -262,7 +262,7 @@ pub struct ContactsPaneView {
     greeting_input: Entity<InputState>,
     friends_list_state: ListState,
     groups_list_state: ListState,
-    cached_friends_key: (usize, String, bool, bool),
+    cached_friends_key: (usize, u64, String, bool, bool),
     cached_friends: Rc<Vec<FriendListItem>>,
     cached_friends_count: usize,
     cached_groups_key: (usize, String),
@@ -340,7 +340,7 @@ impl ContactsPaneView {
             greeting_input,
             friends_list_state: ListState::new(0, ListAlignment::Top, px(280.0)),
             groups_list_state: ListState::new(0, ListAlignment::Top, px(280.0)),
-            cached_friends_key: (usize::MAX, String::new(), false, true),
+            cached_friends_key: (usize::MAX, u64::MAX, String::new(), false, true),
             cached_friends: Rc::new(Vec::new()),
             cached_friends_count: 0,
             cached_groups_key: (usize::MAX, String::new()),
@@ -428,6 +428,7 @@ impl ContactsPaneView {
             .filter(|f| {
                 query.is_empty()
                     || f.name.to_lowercase().contains(&query)
+                    || f.alias.to_lowercase().contains(&query)
                     || f.zalo_name.to_lowercase().contains(&query)
             })
             .count();
@@ -666,11 +667,12 @@ impl ContactsPaneView {
         lang: Lang,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (loading, total_friends, online_cnt) = {
+        let (loading, total_friends, friends_rev, online_cnt) = {
             let s = self.store.read(cx);
             (
                 s.friends_loading,
                 s.friends.len(),
+                s.friends_rev,
                 s.friends.iter().filter(|f| f.online).count(),
             )
         };
@@ -679,7 +681,8 @@ impl ContactsPaneView {
         let sort_az = self.sort_az;
 
         // Cache danh sách bạn bè đã lọc/sắp xếp & ảo hoá bằng `gpui::list` để >500 bạn cuộn 120Hz không lag.
-        let key = (total_friends, query.clone(), only_online, sort_az);
+        // Kèm `friends_rev` để tự dựng lại khi đồng bộ danh bạ / đổi tên gợi nhớ mà tổng số bạn không đổi.
+        let key = (total_friends, friends_rev, query.clone(), only_online, sort_az);
         if self.cached_friends_key != key {
             let all = self.store.read(cx).friends.clone();
             let mut rows: Vec<api::FriendItem> = all
@@ -688,6 +691,7 @@ impl ContactsPaneView {
                 .filter(|f| {
                     query.is_empty()
                         || f.name.to_lowercase().contains(&query)
+                        || f.alias.to_lowercase().contains(&query)
                         || f.zalo_name.to_lowercase().contains(&query)
                 })
                 .collect();
@@ -843,12 +847,25 @@ impl ContactsPaneView {
                         .into_any_element(),
                     FriendListItem::Friend(f) => {
                         let av = render_avatar(&store_item, &f.avatar, &f.name, 40.0, f.online, pal, cx);
-                        let sub = if f.online {
-                            t(lang, "Đang hoạt động", "Online").to_string()
-                        } else if !f.sdob.is_empty() {
-                            format!("{}: {}", t(lang, "Sinh nhật", "Birthday"), f.sdob)
+                        let zalo_hint = if !f.zalo_name.trim().is_empty()
+                            && f.zalo_name.trim() != f.name.trim()
+                        {
+                            Some(format!("Zalo: {}", f.zalo_name.trim()))
                         } else {
-                            t(lang, "Bạn bè", "Friend").to_string()
+                            None
+                        };
+                        let sub = if f.online {
+                            match zalo_hint {
+                                Some(zh) => format!("{} · {zh}", t(lang, "Đang hoạt động", "Online")),
+                                None => t(lang, "Đang hoạt động", "Online").to_string(),
+                            }
+                        } else if !f.sdob.is_empty() {
+                            match zalo_hint {
+                                Some(zh) => format!("{zh} · {}: {}", t(lang, "Sinh nhật", "Birthday"), f.sdob),
+                                None => format!("{}: {}", t(lang, "Sinh nhật", "Birthday"), f.sdob),
+                            }
+                        } else {
+                            zalo_hint.unwrap_or_else(|| t(lang, "Bạn bè", "Friend").to_string())
                         };
                         let sub_color = if f.online { pal.green } else { pal.muted };
 

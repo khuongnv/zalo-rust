@@ -811,6 +811,14 @@ fn sender_avatar_for_msg(
     }
 
     if valid_uid {
+        if let Some(al) = store
+            .aliases
+            .get(uid)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            name = al.to_string();
+        }
         if avatar.is_empty() || name.is_empty() || api::looks_unresolved_uid_name(&name, uid) {
             if let Some(u) = api::cached_user_mini(uid) {
                 if avatar.is_empty() && !u.avatar.trim().is_empty() && !u.avatar.ends_with("/default")
@@ -2261,6 +2269,16 @@ fn render_tick(m: &api::Message, pal: Palette) -> AnyElement {
 fn resolve_quote_owner_name(s: &AppStore, raw_owner: &str, raw_owner_id: &str, lang: Lang) -> String {
     let owner = raw_owner.trim();
     let oid = raw_owner_id.trim();
+    if !oid.is_empty() && oid != "0" {
+        if let Some(al) = s
+            .aliases
+            .get(oid)
+            .map(|x| x.trim())
+            .filter(|x| !x.is_empty())
+        {
+            return al.to_string();
+        }
+    }
     let needs_resolve =
         owner.is_empty() || (!oid.is_empty() && api::looks_unresolved_uid_name(owner, oid));
     if !needs_resolve {

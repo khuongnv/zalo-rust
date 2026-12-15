@@ -37,9 +37,13 @@ impl AppCore {
         let group_host = zalo_core::api::resolve_host(&self.service_map_value(), &["group"])
             .unwrap_or_else(|| "https://tt-group-wpa.chat.zalo.me".to_string());
 
-        // Bạn bè & OA đã theo dõi (1-1): dùng cache singleflight dùng chung `fetch_friends_raw`
-        // (`count: 20000, incInvalid: 1, actiontime: 0`), dùng chung giữa Danh bạ và Đồng bộ.
-        let raw_friends = self.fetch_friends_raw(false).await?;
+        // Bạn bè & OA đã theo dõi (1-1) + Tên gợi nhớ / danh bạ ĐT (alias/list/v2):
+        // dùng cache singleflight dùng chung giữa `threads()`, Danh bạ và Đồng bộ.
+        let (friends_res, aliases_map) = tokio::join!(
+            self.fetch_friends_raw(false),
+            self.load_aliases_map(false),
+        );
+        let raw_friends = friends_res?;
         if !self.check_session_guard(&guard) {
             return Err("phiên đã thay đổi".into());
         }
@@ -53,7 +57,7 @@ impl AppCore {
             if id.is_empty() || !seen_friend.insert(id.clone()) {
                 continue;
             }
-            let name = f
+            let base_name = f
                 .get("displayName")
                 .or_else(|| f.get("zaloName"))
                 .or_else(|| f.get("username"))
@@ -62,18 +66,17 @@ impl AppCore {
                 .unwrap_or(&id);
             let ftype = f.get("type").and_then(|x| x.as_i64()).unwrap_or(0);
             let avatar = clean_media_url(f.get("avatar").and_then(|x| x.as_str()).unwrap_or(""));
-            let is_cloud = is_my_documents_profile(f, name, &avatar);
-            let is_oa = !is_cloud && friend_is_oa(f, name, ftype);
+            let is_cloud = is_my_documents_profile(f, base_name, &avatar);
+            let is_oa = !is_cloud && friend_is_oa(f, base_name, ftype);
+            let (pref_name, alias_str) = if is_cloud {
+                (base_name.to_string(), String::new())
+            } else {
+                resolve_preferred_contact_name(&id, f, &aliases_map)
+            };
             if is_cloud {
                 send2me_id_found = Some(id.clone());
             }
-            if let Some(real_name) = f
-                .get("displayName")
-                .or_else(|| f.get("zaloName"))
-                .or_else(|| f.get("name"))
-                .and_then(|x| x.as_str())
-                .filter(|s| !s.is_empty())
-            {
+            if !pref_name.trim().is_empty() {
                 let mode = if is_cloud {
                     FriendConvMode::Cloud
                 } else if !is_oa {
@@ -85,7 +88,7 @@ impl AppCore {
                 };
                 friend_db_ops.push(FriendDbEntry {
                     uid: id.clone(),
-                    name: real_name.to_string(),
+                    name: pref_name.clone(),
                     avatar: avatar.clone(),
                     mode,
                 });
@@ -95,12 +98,13 @@ impl AppCore {
                 .and_then(|x| x.as_str())
                 .filter(|s| !s.is_empty() && *s != id)
             {
-                gid_pairs.push((gid.to_string(), id.clone(), name.to_string()));
+                gid_pairs.push((gid.to_string(), id.clone(), pref_name.clone()));
             }
             out.push(build_friend_thread_row(
                 f,
                 &id,
-                name,
+                &pref_name,
+                &alias_str,
                 &avatar,
                 ftype,
                 is_oa,
@@ -668,7 +672,13 @@ impl AppCore {
         // `get-last-msgs` không trả. Thread ẩn vẫn trả về kèm cờ `hidden`.
         let registry = self.db.conversations();
         let group_ids = self.db.group_ids();
-        let names = self.db.user_names();
+        let mut names = self.db.user_names();
+        for (uid, al) in &aliases_map {
+            let trimmed = al.trim();
+            if !trimmed.is_empty() {
+                names.insert(uid.clone(), trimmed.to_string());
+            }
+        }
         merge_thread_sources(
             &mut out,
             &last_by_thread,
@@ -767,51 +777,12 @@ impl AppCore {
         if !self.check_session_guard(&guard) {
             return Err("phiên đã thay đổi".into());
         }
-        // Hợp nhất tên gợi nhớ (alias) người dùng đã đặt (`GET /api/alias/list/v2`, 12205).
-        // Giữ bản alias gần nhất theo `(session_gen, me_uid)` nếu API alias tạm lỗi để tên gợi nhớ không bị nháy
-        // về tên gốc trên hàng loạt thẻ hội thoại.
-        static ALIAS_CACHE: std::sync::OnceLock<
-            std::sync::Mutex<((u64, String), std::collections::HashMap<String, String>)>,
-        > = std::sync::OnceLock::new();
-        let alias_key = (guard.session_gen, me_uid.clone());
-        let aliases_map = match self.get_aliases().await {
-            Ok(m) => {
-                if !self.check_session_guard(&guard) {
-                    return Err("phiên đã thay đổi".into());
-                }
-                let lock = ALIAS_CACHE.get_or_init(|| {
-                    std::sync::Mutex::new(((0, String::new()), std::collections::HashMap::new()))
-                });
-                if let Ok(mut g) = lock.lock() {
-                    *g = (alias_key, m.clone());
-                }
-                if let Ok(js) = serde_json::to_string(&m) {
-                    self.db.set_setting("user_aliases", &js);
-                }
-                m
-            }
-            Err(_) => {
-                if !self.check_session_guard(&guard) {
-                    return Err("phiên đã thay đổi".into());
-                }
-                let lock = ALIAS_CACHE.get_or_init(|| {
-                    std::sync::Mutex::new(((0, String::new()), std::collections::HashMap::new()))
-                });
-                lock.lock()
-                    .ok()
-                    .filter(|g| g.0 == alias_key && !g.1.is_empty())
-                    .map(|g| g.1.clone())
-                    .or_else(|| {
-                        self.db
-                            .setting("user_aliases")
-                            .and_then(|s| serde_json::from_str(&s).ok())
-                    })
-                    .unwrap_or_default()
-            }
-        };
+        // Hợp nhất tên gợi nhớ / danh bạ điện thoại vào mọi hội thoại 1-1 trước khi trả về UI.
         if !aliases_map.is_empty() {
             for t in out.iter_mut() {
-                if t.get("group").and_then(|x| x.as_bool()).unwrap_or(false) {
+                if t.get("group").and_then(|x| x.as_bool()).unwrap_or(false)
+                    || t.get("cloud").and_then(|x| x.as_bool()).unwrap_or(false)
+                {
                     continue;
                 }
                 let id = t.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -967,6 +938,7 @@ impl AppCore {
                 return None;
             }
             let known_names = core_bg.db.user_names();
+            let aliases_map = core_bg.db.user_aliases_map();
             let val_id = |obj: &Value, key: &str| -> String {
                 match obj.get(key) {
                     Some(Value::String(s)) => s.clone(),
@@ -1015,7 +987,19 @@ impl AppCore {
                     continue;
                 }
                 let raw_sender = m.get("dName").and_then(|x| x.as_str()).unwrap_or("");
-                if !raw_sender.is_empty() && !uid_from.is_empty() && uid_from != "0" {
+                let alias_sender = if !uid_from.is_empty() && uid_from != "0" {
+                    aliases_map
+                        .get(&uid_from)
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                } else {
+                    None
+                };
+                if alias_sender.is_none()
+                    && !raw_sender.is_empty()
+                    && !uid_from.is_empty()
+                    && uid_from != "0"
+                {
                     user_ops.push(FriendDbEntry {
                         uid: uid_from.clone(),
                         name: raw_sender.to_string(),
@@ -1025,6 +1009,8 @@ impl AppCore {
                 }
                 let sender = if mine {
                     String::new()
+                } else if let Some(al) = alias_sender {
+                    al.to_string()
                 } else if !raw_sender.is_empty() {
                     raw_sender.to_string()
                 } else if let Some(known) =
@@ -3629,7 +3615,8 @@ impl AppCore {
         r
     }
 
-    /// Danh sách tên gợi nhớ đã đặt cho bạn bè (`GET {alias}/api/alias/list/v2`, 12205).
+    /// Danh sách tên gợi nhớ / danh bạ điện thoại đã đặt cho bạn bè (`GET {alias}/api/alias/list/v2`, 12205),
+    /// tự động phân trang để lấy đủ toàn bộ danh bạ (>200 liên hệ).
     pub async fn get_aliases(&self) -> Result<std::collections::HashMap<String, String>, String> {
         let parts = self.session_parts()?;
         let mut ctx: Context = parts.ctx;
@@ -3637,22 +3624,30 @@ impl AppCore {
         ctx.api_version = PC_API_VERSION;
         let host = zalo_core::api::resolve_host(&self.service_map_value(), &["alias"])
             .unwrap_or_else(|| "https://alias-wpa.chat.zalo.me".to_string());
-        let v = zalo_core::api::pc_get_with_cookies(
-            &ctx,
-            &parts.secret,
-            &host,
-            "/api/alias/list/v2",
-            &json!({ "page": 1, "count": 200, "src": -1, "imei": parts.imei }),
-            Some(&parts.cookies),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
         let mut map = std::collections::HashMap::new();
-        let items = v
-            .pointer("/data/items")
-            .or_else(|| v.get("items"))
-            .and_then(Value::as_array);
-        if let Some(arr) = items {
+        const PAGE_SIZE: usize = 200;
+        for page in 1..=30u32 {
+            let v = zalo_core::api::pc_get_with_cookies(
+                &ctx,
+                &parts.secret,
+                &host,
+                "/api/alias/list/v2",
+                &json!({ "page": page, "count": PAGE_SIZE, "src": -1, "imei": parts.imei }),
+                Some(&parts.cookies),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            let items = v
+                .pointer("/data/items")
+                .or_else(|| v.get("items"))
+                .and_then(Value::as_array);
+            let Some(arr) = items else {
+                break;
+            };
+            if arr.is_empty() {
+                break;
+            }
+            let before = map.len();
             for item in arr {
                 let uid = item
                     .get("userId")
@@ -3665,6 +3660,8 @@ impl AppCore {
                     .unwrap_or_default();
                 let alias = item
                     .get("alias")
+                    .or_else(|| item.get("pbName"))
+                    .or_else(|| item.get("displayName"))
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .trim()
@@ -3673,24 +3670,100 @@ impl AppCore {
                     map.insert(uid, alias);
                 }
             }
+            if arr.len() < PAGE_SIZE || map.len() == before {
+                break;
+            }
         }
         Ok(map)
+    }
+
+    /// Nạp `uid -> tên gợi nhớ / danh bạ ĐT` dùng chung (TTL 60s khi `!force`),
+    /// tự lưu bền vững `settings('user_aliases')` và đồng bộ `user_names`/`conversations`.
+    pub async fn load_aliases_map(
+        &self,
+        force: bool,
+    ) -> std::collections::HashMap<String, String> {
+        const TTL: std::time::Duration = std::time::Duration::from_secs(60);
+        let Ok(parts) = self.session_parts() else {
+            return self.db.user_aliases_map();
+        };
+        let guard = self.session_guard_for_uid(parts.uid.clone());
+        let alias_key = (guard.session_gen, parts.uid.clone());
+
+        if !force {
+            if let Ok(g) = alias_ram_cache().lock() {
+                if g.0 == alias_key.0
+                    && g.1 == alias_key.1
+                    && g.2.is_some_and(|at| at.elapsed() < TTL)
+                {
+                    return g.3.clone();
+                }
+            }
+        }
+
+        match self.get_aliases().await {
+            Ok(m) => {
+                if !self.check_session_guard(&guard) {
+                    return self.db.user_aliases_map();
+                }
+                if let Ok(mut g) = alias_ram_cache().lock() {
+                    *g = (alias_key.0, alias_key.1, Some(std::time::Instant::now()), m.clone());
+                }
+                if let Ok(js) = serde_json::to_string(&m) {
+                    self.db.set_setting("user_aliases", &js);
+                }
+                if !m.is_empty() {
+                    let db_al = self.db.clone();
+                    let core_chk = self.clone();
+                    let guard_chk = guard.clone();
+                    let ops: Vec<FriendDbEntry> = m
+                        .iter()
+                        .map(|(uid, alias)| FriendDbEntry {
+                            uid: uid.clone(),
+                            name: alias.clone(),
+                            avatar: String::new(),
+                            mode: FriendConvMode::ExistingUser,
+                        })
+                        .collect();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        if core_chk.check_session_guard(&guard_chk) {
+                            batch_persist_friend_identities(&db_al, None, &ops);
+                        }
+                    })
+                    .await;
+                }
+                m
+            }
+            Err(_) => {
+                if !self.check_session_guard(&guard) {
+                    return std::collections::HashMap::new();
+                }
+                alias_ram_cache()
+                    .lock()
+                    .ok()
+                    .filter(|g| g.0 == alias_key.0 && g.1 == alias_key.1 && !g.3.is_empty())
+                    .map(|g| g.3.clone())
+                    .unwrap_or_else(|| self.db.user_aliases_map())
+            }
+        }
     }
 
     /// Đặt/xoá tên gợi nhớ cho bạn (`GET /api/alias/update` 12201 | `GET /api/alias/remove` 12202).
     pub async fn set_alias(&self, user_id: &str, alias: &str) -> Result<Value, String> {
         let parts = self.session_parts()?;
+        let guard = self.session_guard_for_uid(parts.uid.clone());
         let mut ctx: Context = parts.ctx;
         ctx.api_type = PC_API_TYPE;
         ctx.api_version = PC_API_VERSION;
         let host = zalo_core::api::resolve_host(&self.service_map_value(), &["alias"])
             .unwrap_or_else(|| "https://alias-wpa.chat.zalo.me".to_string());
-        let (path, payload) = if alias.trim().is_empty() {
+        let trimmed = alias.trim();
+        let (path, payload) = if trimmed.is_empty() {
             ("/api/alias/remove", json!({ "friendId": user_id }))
         } else {
             (
                 "/api/alias/update",
-                json!({ "friendId": user_id, "alias": alias.trim(), "imei": parts.imei }),
+                json!({ "friendId": user_id, "alias": trimmed, "imei": parts.imei }),
             )
         };
         let resp = zalo_core::api::pc_get_with_cookies(
@@ -3703,7 +3776,66 @@ impl AppCore {
         )
         .await
         .map_err(|e| e.to_string())?;
+        let mut next_aliases = self.db.user_aliases_map();
+        if trimmed.is_empty() {
+            next_aliases.remove(user_id.trim());
+        } else {
+            next_aliases.insert(user_id.trim().to_string(), trimmed.to_string());
+        }
+        if let Ok(mut g) = alias_ram_cache().lock() {
+            *g = (
+                guard.session_gen,
+                parts.uid.clone(),
+                Some(std::time::Instant::now()),
+                next_aliases.clone(),
+            );
+        }
+        if let Ok(js) = serde_json::to_string(&next_aliases) {
+            self.db.set_setting("user_aliases", &js);
+        }
+        let restore_name = if trimmed.is_empty() {
+            self.friends_raw_cache
+                .lock()
+                .ok()
+                .and_then(|g| {
+                    g.as_ref().and_then(|(_, list)| {
+                        list.iter().find_map(|f| {
+                            let fid = id_text(f.get("userId").or_else(|| f.get("uid")));
+                            if fid == user_id.trim() {
+                                f.get("displayName")
+                                    .or_else(|| f.get("zaloName"))
+                                    .and_then(Value::as_str)
+                                    .map(|s| s.trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                            } else {
+                                None
+                            }
+                        })
+                    })
+                })
+                .unwrap_or_default()
+        } else {
+            trimmed.to_string()
+        };
+        if !restore_name.is_empty() {
+            let db_al = self.db.clone();
+            let uid_own = user_id.trim().to_string();
+            let _ = tokio::task::spawn_blocking(move || {
+                batch_persist_friend_identities(
+                    &db_al,
+                    None,
+                    &[FriendDbEntry {
+                        uid: uid_own,
+                        name: restore_name,
+                        avatar: String::new(),
+                        mode: FriendConvMode::ExistingUser,
+                    }],
+                );
+            })
+            .await;
+        }
         self.invalidate_friends_cache();
+        self.emit("friends-changed", json!({ "source": "set_alias" }));
         Ok(resp)
     }
 
@@ -4481,6 +4613,29 @@ impl AppCore {
                 if !refreshed_avs.is_empty() {
                     if let Some(obj) = out.as_object_mut() {
                         obj.insert("member_avatars".to_string(), json!(refreshed_avs));
+                    }
+                }
+            }
+        }
+        // Áp dụng tên gợi nhớ / danh bạ điện thoại lên danh sách thành viên nhóm trước khi lưu & trả UI.
+        let group_aliases = self.load_aliases_map(false).await;
+        if !group_aliases.is_empty() {
+            if let Some(mems) = out.get_mut("members").and_then(Value::as_array_mut) {
+                for m in mems.iter_mut() {
+                    let uid = m
+                        .get("uid")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if let Some(al) = group_aliases
+                        .get(&uid)
+                        .map(|s| s.trim())
+                        .filter(|s| !s.is_empty())
+                    {
+                        if let Some(obj) = m.as_object_mut() {
+                            obj.insert("name".to_string(), json!(al));
+                        }
                     }
                 }
             }
@@ -5593,7 +5748,11 @@ impl AppCore {
 
     pub async fn friends_list_refresh(&self, force: bool) -> Result<Vec<Value>, String> {
         let guard = self.session_guard();
-        let raw_friends = self.fetch_friends_raw(force).await?;
+        let (friends_res, aliases_map) = tokio::join!(
+            self.fetch_friends_raw(force),
+            self.load_aliases_map(force),
+        );
+        let raw_friends = friends_res?;
         if !self.check_session_guard(&guard) {
             return Err("phiên đã thay đổi".into());
         }
@@ -5607,18 +5766,25 @@ impl AppCore {
                 continue;
             }
             let ftype = f.get("type").and_then(Value::as_i64).unwrap_or(0);
-            let name = f
+            let base_name = f
                 .get("displayName")
                 .or_else(|| f.get("zaloName"))
                 .or_else(|| f.get("username"))
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-                .unwrap_or(&uid)
-                .to_string();
+                .unwrap_or(&uid);
             let avatar = clean_media_url(f.get("avatar").and_then(Value::as_str).unwrap_or(""));
-            if is_my_documents_profile(f, &name, &avatar) || friend_is_oa(f, &name, ftype) {
+            if is_my_documents_profile(f, base_name, &avatar)
+                || friend_is_oa(f, base_name, ftype)
+            {
                 continue;
             }
+            let (name, alias_str) = resolve_preferred_contact_name(&uid, f, &aliases_map);
+            let zalo_name = f
+                .get("zaloName")
+                .or_else(|| f.get("displayName"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let status = f.get("status").and_then(Value::as_str).unwrap_or("");
             let last_act = f
                 .get("lastActionTime")
@@ -5646,7 +5812,8 @@ impl AppCore {
             out.push(json!({
                 "uid": uid,
                 "name": name,
-                "zalo_name": f.get("zaloName").and_then(Value::as_str).unwrap_or(""),
+                "alias": alias_str,
+                "zalo_name": zalo_name,
                 "avatar": avatar,
                 "status": status,
                 "online": online,
@@ -5668,17 +5835,25 @@ impl AppCore {
         Ok(out)
     }
 
-    /// Chủ động đồng bộ toàn bộ danh bạ (bạn bè, tên gợi nhớ, nhóm, lời mời kết bạn)
-    /// từ máy chủ/điện thoại (bỏ qua cache TTL 30s), lưu tên vào DB và phát `contacts-synced`.
+    /// Chủ động đồng bộ toàn bộ danh bạ (tên gợi nhớ/điện thoại, bạn bè, nhóm, lời mời kết bạn)
+    /// từ máy chủ/điện thoại (bỏ qua cache TTL), lưu tên ưu tiên vào DB trước khi dựng danh sách và phát `contacts-synced`.
     pub async fn sync_contacts_and_groups(&self) -> Result<Value, String> {
         let guard = self.session_guard();
-        let (friends_res, aliases_res, inc_res, sent_res, threads_res) = tokio::join!(
-            self.friends_list_refresh(true),
-            self.get_aliases(),
+        let (friends_raw_res, aliases, inc_res, sent_res) = tokio::join!(
+            self.fetch_friends_raw(true),
+            self.load_aliases_map(true),
             self.friend_requests_incoming(),
             self.friend_requests_sent(),
-            self.threads(),
         );
+        if !self.check_session_guard(&guard) {
+            return Err("phiên đã thay đổi".into());
+        }
+        if let Err(e) = friends_raw_res {
+            self.check_auth_error_async(&e);
+            return Err(e);
+        }
+        let friends_res = self.friends_list_refresh(false).await;
+        let threads_res = self.threads().await;
         if !self.check_session_guard(&guard) {
             return Err("phiên đã thay đổi".into());
         }
@@ -5689,27 +5864,6 @@ impl AppCore {
                 return Err(e);
             }
         };
-        let aliases = aliases_res.unwrap_or_default();
-        if !aliases.is_empty() {
-            let db_al = self.db.clone();
-            let core_chk = self.clone();
-            let guard_chk = guard.clone();
-            let ops: Vec<FriendDbEntry> = aliases
-                .iter()
-                .map(|(uid, alias)| FriendDbEntry {
-                    uid: uid.clone(),
-                    name: alias.clone(),
-                    avatar: String::new(),
-                    mode: FriendConvMode::ExistingUser,
-                })
-                .collect();
-            let _ = tokio::task::spawn_blocking(move || {
-                if core_chk.check_session_guard(&guard_chk) {
-                    batch_persist_friend_identities(&db_al, None, &ops);
-                }
-            })
-            .await;
-        }
         let groups_count = threads_res
             .as_ref()
             .map(|list| {
@@ -6857,12 +7011,69 @@ fn extract_group_member_avatars(gr: &Value) -> Vec<String> {
     avs
 }
 
+fn alias_ram_cache() -> &'static std::sync::Mutex<(
+    u64,
+    String,
+    Option<std::time::Instant>,
+    std::collections::HashMap<String, String>,
+)> {
+    static ALIAS_CACHE: std::sync::OnceLock<
+        std::sync::Mutex<(
+            u64,
+            String,
+            Option<std::time::Instant>,
+            std::collections::HashMap<String, String>,
+        )>,
+    > = std::sync::OnceLock::new();
+    ALIAS_CACHE.get_or_init(|| {
+        std::sync::Mutex::new((0, String::new(), None, std::collections::HashMap::new()))
+    })
+}
+
+/// Ưu tiên tên gợi nhớ / tên danh bạ điện thoại -> `displayName` -> `zaloName` -> `username` -> `uid`.
+/// Trả về `(tên_hiển_thị_ưu_tiên, tên_gợi_nhớ_hoặc_rỗng)`.
+pub(crate) fn resolve_preferred_contact_name(
+    uid: &str,
+    obj: &Value,
+    aliases: &std::collections::HashMap<String, String>,
+) -> (String, String) {
+    let key = uid.trim();
+    if let Some(al) = aliases
+        .get(key)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+    {
+        return (al.to_string(), al.to_string());
+    }
+    if let Some(al) = obj
+        .get("alias")
+        .or_else(|| obj.get("pbName"))
+        .or_else(|| obj.get("phonebookName"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return (al.to_string(), al.to_string());
+    }
+    let base = obj
+        .get("displayName")
+        .or_else(|| obj.get("zaloName"))
+        .or_else(|| obj.get("username"))
+        .or_else(|| obj.get("name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(key);
+    (base.to_string(), String::new())
+}
+
 /// Dựng dòng hội thoại cho một bản ghi từ `/api/social/friend/getfriends`,
 /// gắn cờ `isFriend` rõ ràng (chỉ `true` với bạn bè cá nhân, `false` với OA & Cloud).
 fn build_friend_thread_row(
     f: &Value,
     id: &str,
     name: &str,
+    alias: &str,
     avatar: &str,
     ftype: i64,
     is_oa: bool,
@@ -6871,6 +7082,7 @@ fn build_friend_thread_row(
     json!({
         "id": id,
         "name": name,
+        "alias": alias,
         "last": "",
         "presence": f.get("status").and_then(|x| x.as_str()).unwrap_or(""),
         "is_active": f.get("isActive").and_then(|x| x.as_i64()).unwrap_or(0),
@@ -8331,6 +8543,7 @@ fn batch_persist_friend_identities(
     if send2me_id.is_none() && entries.is_empty() {
         return;
     }
+    let protected_aliases = db.user_aliases_map();
     let Ok(mut conn) = db.conn.lock() else {
         return;
     };
@@ -8384,7 +8597,11 @@ fn batch_persist_friend_identities(
             .ok();
         for e in entries {
             let uid = e.uid.trim();
-            let name = e.name.trim();
+            let name = protected_aliases
+                .get(uid)
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| e.name.trim());
             if uid.is_empty() || uid == "0" {
                 continue;
             }
@@ -11237,6 +11454,7 @@ mod group_info_tests {
             &json!({"status": "online"}),
             "u_friend",
             "An",
+            "",
             "https://avt/an.jpg",
             0,
             false,
@@ -11246,6 +11464,7 @@ mod group_info_tests {
             &json!({}),
             "u_oa",
             "Báo Mới",
+            "",
             "https://avt/oa.jpg",
             5,
             true,
@@ -11255,6 +11474,7 @@ mod group_info_tests {
             &json!({}),
             "u_cloud",
             "My Documents",
+            "",
             "",
             0,
             false,
@@ -12227,5 +12447,41 @@ mod live_debug_tests {
         let parsed = parse_muted_ids(&v, now_sec);
         println!("[get_mute] raw={v}");
         println!("[get_mute] parsed_active_count={} ids={parsed:?}", parsed.len());
+    }
+
+    #[test]
+    fn resolve_preferred_contact_name_prioritizes_phonebook_alias() {
+        let mut aliases = std::collections::HashMap::new();
+        aliases.insert("u1".to_string(), "Anh Khang ĐT".to_string());
+        let f1 = json!({
+            "userId": "u1",
+            "displayName": "Khang Display",
+            "zaloName": "Khang Zalo"
+        });
+        assert_eq!(
+            resolve_preferred_contact_name("u1", &f1, &aliases),
+            ("Anh Khang ĐT".to_string(), "Anh Khang ĐT".to_string())
+        );
+
+        let f2 = json!({
+            "userId": "u2",
+            "pbName": "Sếp Tuấn",
+            "displayName": "Tuan Nguyen",
+            "zaloName": "Tuan"
+        });
+        assert_eq!(
+            resolve_preferred_contact_name("u2", &f2, &aliases),
+            ("Sếp Tuấn".to_string(), "Sếp Tuấn".to_string())
+        );
+
+        let f3 = json!({
+            "userId": "u3",
+            "displayName": "Minh ĐN",
+            "zaloName": "Minh"
+        });
+        assert_eq!(
+            resolve_preferred_contact_name("u3", &f3, &aliases),
+            ("Minh ĐN".to_string(), String::new())
+        );
     }
 }

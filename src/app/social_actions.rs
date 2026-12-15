@@ -846,6 +846,12 @@ fn load_contacts_inner(store: Entity<AppStore>, force: bool, cx: &mut App) {
                         for th in &mut s.threads {
                             if !th.group && !th.oa && !th.cloud {
                                 if let Some(f) = list.iter().find(|x| x.uid == th.id) {
+                                    if !f.name.is_empty() && th.name != f.name {
+                                        th.name = f.name.clone();
+                                    }
+                                    if th.alias != f.alias {
+                                        th.alias = f.alias.clone();
+                                    }
                                     if !f.avatar.is_empty() && th.avatar != f.avatar {
                                         th.avatar = f.avatar.clone();
                                     }
@@ -857,6 +863,8 @@ fn load_contacts_inner(store: Entity<AppStore>, force: bool, cx: &mut App) {
                         }
                     }
                     s.friends = list;
+                    s.friends_rev = s.friends_rev.wrapping_add(1);
+                    s.rebuild_aliases_from_lists();
                     s.friends_loading = false;
                     cx.notify();
                 });
@@ -1033,6 +1041,8 @@ pub fn refresh_friends_silent(store: Entity<AppStore>, cx: &mut App) {
                 }
                 if let Ok(list) = friends {
                     s.friends = list;
+                    s.friends_rev = s.friends_rev.wrapping_add(1);
+                    s.rebuild_aliases_from_lists();
                 }
                 if let Ok(list) = inc {
                     s.incoming_reqs = list;
@@ -2353,7 +2363,9 @@ pub fn alias_now(store: Entity<AppStore>, cx: &mut App) {
         (s.session_gen, tid, s.alias.trim().to_string())
     };
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let res = spawn_bg(async move { api::set_alias(&tid, &alias).await }).await;
+        let tid_req = tid.clone();
+        let alias_req = alias.clone();
+        let res = spawn_bg(async move { api::set_alias(&tid_req, &alias_req).await }).await;
         let still_valid = cx.update(|cx| {
             let s = store.read(cx);
             s.logged_in && s.session_gen == sess_gen
@@ -2363,6 +2375,39 @@ pub fn alias_now(store: Entity<AppStore>, cx: &mut App) {
         }
         match res {
             Ok(Ok(())) => {
+                let st_upd = store.clone();
+                let tid_upd = tid.clone();
+                let al_upd = alias.clone();
+                let _ = cx.update(|cx| {
+                    st_upd.update(cx, |s, cx| {
+                        if s.session_gen != sess_gen {
+                            return;
+                        }
+                        if al_upd.is_empty() {
+                            s.aliases.remove(&tid_upd);
+                        } else {
+                            s.aliases.insert(tid_upd.clone(), al_upd.clone());
+                        }
+                        for th in &mut s.threads {
+                            if th.id == tid_upd && !th.group {
+                                th.alias = al_upd.clone();
+                                if !al_upd.is_empty() {
+                                    th.name = al_upd.clone();
+                                }
+                            }
+                        }
+                        for fr in &mut s.friends {
+                            if fr.uid == tid_upd {
+                                fr.alias = al_upd.clone();
+                                if !al_upd.is_empty() {
+                                    fr.name = al_upd.clone();
+                                }
+                            }
+                        }
+                        s.friends_rev = s.friends_rev.wrapping_add(1);
+                        cx.notify();
+                    });
+                });
                 let lang = lang_of(&store, cx);
                 toast_async_if_sess(
                     &store,
@@ -2371,6 +2416,8 @@ pub fn alias_now(store: Entity<AppStore>, cx: &mut App) {
                     false,
                     cx,
                 );
+                let st_rf = store.clone();
+                let _ = cx.update(|cx| refresh_friends_silent(st_rf, cx));
                 refresh_threads_async(store, cx).await;
             }
             Ok(Err(e)) => toast_async_if_sess(&store, sess_gen, e, true, cx),

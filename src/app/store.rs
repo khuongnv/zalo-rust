@@ -226,6 +226,10 @@ pub struct AppStore {
     // --- Danh bạ, Lời mời kết bạn, Bình chọn, Thông báo, Tin ẩn ---
     pub contacts_tab: usize,
     pub friends: Vec<api::FriendItem>,
+    /// Phiên bản dữ liệu danh bạ/tên gợi nhớ (`friends` / `aliases`) giúp tab Danh bạ vẽ lại khi tên đổi.
+    pub friends_rev: u64,
+    /// Bản đồ `uid -> tên gợi nhớ / danh bạ điện thoại` dùng cho mọi màn hình UI.
+    pub aliases: HashMap<String, String>,
     pub friends_loading: bool,
     pub incoming_reqs: Vec<api::FriendRequest>,
     pub sent_reqs: Vec<api::FriendRequest>,
@@ -462,6 +466,8 @@ impl AppStore {
             info_drawer_gen: 0,
             contacts_tab: 0,
             friends: Vec::new(),
+            friends_rev: 0,
+            aliases: api::cached_user_aliases(),
             friends_loading: false,
             incoming_reqs: Vec::new(),
             sent_reqs: Vec::new(),
@@ -500,8 +506,62 @@ impl AppStore {
         }
     }
 
+    /// Cập nhật bảng `aliases` từ `threads`, `friends` và SQLite `user_aliases`,
+    /// đồng thời tăng `friends_rev` nếu danh sách bạn bè hoặc tên gợi nhớ có thay đổi.
+    pub fn rebuild_aliases_from_lists(&mut self) {
+        let mut merged = api::cached_user_aliases();
+        for t in &self.threads {
+            let al = t.alias.trim();
+            if !t.group && !t.id.is_empty() && !al.is_empty() {
+                merged.insert(t.id.clone(), al.to_string());
+            }
+        }
+        for f in &self.friends {
+            let al = f.alias.trim();
+            if !f.uid.is_empty() && !al.is_empty() {
+                merged.insert(f.uid.clone(), al.to_string());
+            }
+        }
+        if self.aliases != merged {
+            self.aliases = merged;
+            self.friends_rev = self.friends_rev.wrapping_add(1);
+        }
+        if !self.aliases.is_empty() && !self.group_info.members.is_empty() {
+            let mut touched = false;
+            for m in &mut self.group_info.members {
+                if let Some(al) = self
+                    .aliases
+                    .get(m.uid.trim())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                {
+                    if m.name != al {
+                        m.name = al.to_string();
+                        touched = true;
+                    }
+                }
+            }
+            if touched {
+                self.group_member_index =
+                    std::sync::Arc::new(api::GroupMemberIndex::from_members(&self.group_info.members));
+            }
+        }
+    }
+
     /// Cập nhật `group_info` đồng bộ cùng chỉ mục `Arc<GroupMemberIndex>` để render 120Hz tra cứu `O(1)`.
-    pub fn set_group_info(&mut self, info: api::GroupInfo) {
+    pub fn set_group_info(&mut self, mut info: api::GroupInfo) {
+        if !self.aliases.is_empty() {
+            for m in &mut info.members {
+                if let Some(al) = self
+                    .aliases
+                    .get(m.uid.trim())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                {
+                    m.name = al.to_string();
+                }
+            }
+        }
         self.group_member_index =
             std::sync::Arc::new(api::GroupMemberIndex::from_members(&info.members));
         self.group_info = info;
@@ -604,6 +664,8 @@ impl AppStore {
         self.set_group_info(api::GroupInfo::default());
         self.group_name_draft.clear();
         self.alias.clear();
+        self.aliases.clear();
+        self.friends_rev = self.friends_rev.wrapping_add(1);
         self.reminders.clear();
         self.reminder_title.clear();
         self.todos.clear();

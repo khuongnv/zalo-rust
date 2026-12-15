@@ -916,8 +916,9 @@ fn dispatch_chat(core: &AppCore, me_uid: &str, v: &Value) {
             } else {
                 from.clone()
             };
-            // Lưu tên người thả (dName có thể nằm ngoài event hoặc trong content).
-            let name = {
+            // Lưu tên người thả (dName có thể nằm ngoài event hoặc trong content),
+            // ưu tiên tên danh bạ ĐT / gợi nhớ nếu đã lưu.
+            let raw_name = {
                 let top = id_str(r.get("dName"));
                 if top.is_empty() {
                     id_str(c.get("dName"))
@@ -925,7 +926,13 @@ fn dispatch_chat(core: &AppCore, me_uid: &str, v: &Value) {
                     top
                 }
             };
-            if !name.is_empty() && !uid.is_empty() {
+            let alias_name = if !uid.is_empty() {
+                core.db.user_alias_for(&uid)
+            } else {
+                None
+            };
+            let name = alias_name.clone().unwrap_or(raw_name);
+            if alias_name.is_none() && !name.is_empty() && !uid.is_empty() {
                 core.db.remember_user(&uid, &name);
             }
             let remove = r_type == -1 || icon.is_empty();
@@ -1218,14 +1225,20 @@ fn dispatch_chat(core: &AppCore, me_uid: &str, v: &Value) {
             let raw_dname = s("dName");
             // Nhớ tên người gửi: uidFrom "0" / me_global = MÌNH (`effective_me_uid`), không phải idTo.
             let person = if mine { effective_me_uid.clone() } else { from.clone() };
-            if !raw_dname.is_empty() && !person.is_empty() && person != "0" {
+            let alias_name = if !person.is_empty() && person != "0" {
+                core.db.user_alias_for(&person)
+            } else {
+                None
+            };
+            if alias_name.is_none() && !raw_dname.is_empty() && !person.is_empty() && person != "0" {
                 core.db.remember_user(&person, &raw_dname);
             }
             // Tuyệt đối không đánh mất `uidFrom` khi push nhóm không kèm `dName`:
-            // ưu tiên tên đã biết trong DB, fallback về chính `from` để `resolve_unknown_senders`
-            // giải mã sang tên + avatar thật thay vì kẹt `? Thành viên`.
+            // ưu tiên tên gợi nhớ/danh bạ điện thoại -> `dName` -> tên trong DB -> `from`.
             let sender = if mine {
-                raw_dname
+                alias_name.unwrap_or(raw_dname)
+            } else if let Some(al) = alias_name {
+                al
             } else if !raw_dname.is_empty() {
                 raw_dname
             } else if !from.is_empty() && from != "0" {

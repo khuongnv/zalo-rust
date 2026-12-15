@@ -1860,7 +1860,16 @@ impl SidebarView {
         let matched_threads: Vec<&api::Thread> = if scope != 3 {
             all.iter()
                 .filter(|th| {
-                    th.name.to_lowercase().contains(&q) || th.last.to_lowercase().contains(&q)
+                    let match_friend = !th.group
+                        && friends.iter().any(|f| {
+                            f.uid == th.id
+                                && (f.zalo_name.to_lowercase().contains(&q)
+                                    || f.alias.to_lowercase().contains(&q))
+                        });
+                    th.name.to_lowercase().contains(&q)
+                        || th.alias.to_lowercase().contains(&q)
+                        || th.last.to_lowercase().contains(&q)
+                        || match_friend
                 })
                 .filter(|th| match scope {
                     1 => !th.group,
