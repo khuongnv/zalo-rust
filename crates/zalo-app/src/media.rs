@@ -36,7 +36,7 @@ fn photo_raw_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
 
 /// Kiểm tra nhanh magic bytes có phải định dạng chuẩn mà crate `image` giải mã trực tiếp
 /// (JPEG / PNG / WebP / GIF / BMP) hay không — bỏ qua bước giải mã & nén lại PNG cực chậm.
-fn is_native_image_bytes(b: &[u8]) -> bool {
+pub(crate) fn is_native_image_bytes(b: &[u8]) -> bool {
     if b.len() < 12 {
         return false;
     }
@@ -65,7 +65,7 @@ fn is_native_image_bytes(b: &[u8]) -> bool {
 
 /// Ghi `DynamicImage` ra PNG với chế độ nén nhanh (`CompressionType::Fast` + `FilterType::Sub`):
 /// nhanh gấp 8–15× so với `save_with_format(ImageFormat::Png)` mặc định.
-fn encode_fast_png_bytes(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_fast_png_bytes(img: &image::DynamicImage) -> Result<Vec<u8>, String> {
     use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
     use image::ImageEncoder as _;
 
@@ -304,6 +304,42 @@ impl AppCore {
                 if let Ok(bytes) = tokio::fs::read(&legacy_path).await {
                     if !bytes.is_empty() {
                         return Ok(bytes);
+                    }
+                }
+            }
+        }
+
+        // Fallback đọc trực tiếp từ kho cục bộ (`local_files`, kể cả ảnh đã lưu hoặc nhập từ Zalo PC)
+        // để hiển thị tức thì 0 tốn mạng và vẫn xem được khi URL CDN cũ hết hạn.
+        let fk = media_file_key(url);
+        if let Some(local_row) = self.db.lookup_local_file(&fk) {
+            if local_row.kind == "image" {
+                let lp = PathBuf::from(&local_row.local_path);
+                if let Ok(md) = tokio::fs::metadata(&lp).await {
+                    if md.is_file() && md.len() > 0 && md.len() <= MAX_BYTES as u64 {
+                        if let Ok(raw_local) = tokio::fs::read(&lp).await {
+                            if is_native_image_bytes(&raw_local) {
+                                return Ok(raw_local);
+                            }
+                            let dir_bg = dir.clone();
+                            let key_bg = key.clone();
+                            let decoded = tokio::task::spawn_blocking(move || {
+                                let img = decode_any_image(&lp)?;
+                                encode_fast_png_bytes(&img)
+                            })
+                            .await
+                            .map_err(|e| e.to_string())?;
+                            if let Ok(png) = decoded {
+                                let _ = tokio::fs::create_dir_all(&dir_bg).await;
+                                let tmp_out = dir_bg.join(format!("{key_bg}-{}.bin.tmp", nonce()));
+                                if tokio::fs::write(&tmp_out, &png).await.is_ok() {
+                                    if tokio::fs::rename(&tmp_out, &cache_path).await.is_err() {
+                                        let _ = tokio::fs::remove_file(&tmp_out).await;
+                                    }
+                                }
+                                return Ok(png);
+                            }
+                        }
                     }
                 }
             }
@@ -590,6 +626,7 @@ impl AppCore {
             size_bytes,
             downloaded_at: now,
             last_accessed_at: now,
+            sha256: String::new(),
         });
 
         Ok(final_path)
@@ -669,6 +706,7 @@ impl AppCore {
                 size_bytes,
                 downloaded_at: now,
                 last_accessed_at: now,
+                sha256: String::new(),
             });
         }
 
@@ -857,6 +895,7 @@ impl AppCore {
                     size_bytes: sz,
                     downloaded_at: now,
                     last_accessed_at: now,
+                    sha256: String::new(),
                 });
                 moved += 1;
             }
@@ -1617,6 +1656,7 @@ impl AppCore {
             size_bytes: file_size,
             downloaded_at: now,
             last_accessed_at: now,
+            sha256: String::new(),
         });
     }
 
@@ -1823,7 +1863,7 @@ fn canonical_cache_url_parts(url: &str) -> (&str, Vec<(&str, &str)>) {
     (base, kept)
 }
 
-fn hex_prefix(bytes: &[u8]) -> String {
+pub(crate) fn hex_prefix(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         use std::fmt::Write as _;
@@ -1833,7 +1873,7 @@ fn hex_prefix(bytes: &[u8]) -> String {
 }
 
 /// Khoá cache ảnh trên đĩa cố định tuyệt đối xuyên phiên bản Rust toolchain (`SHA-256` 24 hex = 96-bit).
-fn cache_key(url: &str, width: u32) -> String {
+pub(crate) fn cache_key(url: &str, width: u32) -> String {
     let (base, kept) = canonical_cache_url_parts(url);
     let mut hasher = Sha256::new();
     hasher.update(base.as_bytes());
@@ -1902,7 +1942,7 @@ pub fn photo_host_allowed(host: &str) -> bool {
 /// 1. Pure-Rust `image` (PNG / JPEG / WebP / GIF / BMP)
 /// 2. Pure-Rust `jxl-oxide` (JPEG XL `.jxl` — định dạng ảnh mặc định của CDN Zalo!)
 /// 3. Fallback `ffmpeg` cho các định dạng ngoại lệ (AVIF / HEIF / ...).
-fn decode_any_image(path: &std::path::Path) -> Result<image::DynamicImage, String> {
+pub(crate) fn decode_any_image(path: &std::path::Path) -> Result<image::DynamicImage, String> {
     if let Ok(reader) = image::ImageReader::open(path).and_then(|r| r.with_guessed_format()) {
         if let Ok(img) = reader.decode() {
             return Ok(img);
@@ -2156,7 +2196,7 @@ pub(crate) fn create_private_temp_dir(prefix: &str) -> Result<PathBuf, String> {
     Err("không tạo được thư mục tạm".into())
 }
 
-fn nonce() -> u128 {
+pub(crate) fn nonce() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
@@ -2707,7 +2747,7 @@ pub fn media_file_key(url: &str) -> String {
     }
 }
 
-fn short_key_hash(key: &str) -> String {
+pub(crate) fn short_key_hash(key: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(key.as_bytes());
     let digest = hasher.finalize();
@@ -2734,7 +2774,7 @@ pub(crate) fn sanitize_thread_dir(thread_id: &str) -> String {
     }
 }
 
-fn infer_media_kind(name: &str, url_path: &str) -> &'static str {
+pub(crate) fn infer_media_kind(name: &str, url_path: &str) -> &'static str {
     let check = |s: &str| {
         s.rsplit_once('.')
             .map(|(_, e)| e.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase())
@@ -3037,6 +3077,7 @@ mod tests {
             size_bytes: 2048,
             downloaded_at: 1000,
             last_accessed_at: 1000,
+            sha256: String::new(),
         });
 
         let sum = core.storage_summary();
@@ -3591,6 +3632,7 @@ mod tests {
             size_bytes: 19,
             downloaded_at: 1000,
             last_accessed_at: 1000,
+            sha256: String::new(),
         });
 
         let external_dest = dir.join("external-downloads").join("exported-copy.pdf");

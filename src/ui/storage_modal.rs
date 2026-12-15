@@ -38,6 +38,7 @@ pub struct StorageModalView {
     select_thumbs: bool,
     select_legacy: bool,
     pub(crate) backup: crate::ui::backup_panel::BackupPanelState,
+    pub(crate) zalopc_import: crate::ui::zalopc_import_panel::ZaloPcImportPanelState,
     _subs: Vec<Subscription>,
 }
 
@@ -56,6 +57,8 @@ impl StorageModalView {
             }
         });
         let backup = crate::ui::backup_panel::BackupPanelState::new(store.clone(), window, cx);
+        let zalopc_import =
+            crate::ui::zalopc_import_panel::ZaloPcImportPanelState::new(store.clone(), window, cx);
         Self {
             store,
             search_input,
@@ -68,11 +71,12 @@ impl StorageModalView {
             select_thumbs: false,
             select_legacy: false,
             backup,
+            zalopc_import,
             _subs: vec![sub],
         }
     }
 
-    fn reload_summary(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn reload_summary(&mut self, cx: &mut Context<Self>) {
         if self.loading {
             return;
         }
@@ -305,7 +309,7 @@ impl StorageModalView {
     }
 }
 
-fn fmt_bytes_nonempty(bytes: u64) -> String {
+pub(crate) fn fmt_bytes_nonempty(bytes: u64) -> String {
     if bytes == 0 {
         return "0 B".to_string();
     }
@@ -364,7 +368,7 @@ fn format_samples(samples: &[String], total_count: usize) -> String {
     }
 }
 
-fn checkbox_box(checked: bool, pal: Palette) -> AnyElement {
+pub(crate) fn checkbox_box(checked: bool, pal: Palette) -> AnyElement {
     div()
         .size(px(17.0))
         .rounded(px(5.0))
@@ -452,6 +456,7 @@ impl Render for StorageModalView {
         if !self.was_open {
             self.was_open = true;
             self.backup.sync_on_open(window, cx);
+            self.zalopc_import.sync_on_open(window, cx);
             if logged_in {
                 self.reload_summary(cx);
             }
@@ -1363,6 +1368,8 @@ impl Render for StorageModalView {
             let th_opt = threads.iter().find(|th| th.id == row.thread_id);
             let title = if row.thread_id == "_general" {
                 t(lang, "Tệp chung / chưa phân hội thoại", "General / uncategorized").to_string()
+            } else if row.thread_id == zalo_app::media_import::IMPORTED_ZALOPC_THREAD_ID {
+                t(lang, "Ảnh nhập từ Zalo PC", "Imported from Zalo PC").to_string()
             } else {
                 th_opt
                     .map(|th| th.name.clone())
@@ -1739,6 +1746,12 @@ impl Render for StorageModalView {
                 "st-tab-viewer",
                 IconKind::History,
                 t(lang, "Xem lại Backup", "Offline Viewer"),
+            ))
+            .child(tab_btn(
+                3,
+                "st-tab-zalopc-import",
+                IconKind::Download,
+                t(lang, "Nhập từ Zalo PC", "Import Zalo PC"),
             ));
 
         let body_scroll = match active_tab {
@@ -1755,6 +1768,16 @@ impl Render for StorageModalView {
             }
             2 => {
                 let panel = self.backup.render_viewer_tab(lang, pal, cx);
+                div()
+                    .id("storage-modal-scroll")
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .overflow_y_scroll()
+                    .p(px(16.0))
+                    .child(panel)
+            }
+            3 => {
+                let panel = self.zalopc_import.render_import_tab(lang, pal, cx);
                 div()
                     .id("storage-modal-scroll")
                     .flex_1()

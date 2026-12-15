@@ -382,6 +382,15 @@ fn now_ms() -> i64 {
 /// khi bật âm thanh và hội thoại không tắt thông báo, tin nhắn mới luôn phát tiếng
 /// (debounce 1.5s chống dội), còn popup desktop vẫn tuân thủ `notifications` &
 /// `notify_when_focused`.
+static ACCOUNT_PREFIX: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
+
+pub fn set_account_label(label: &str) {
+    let lock = ACCOUNT_PREFIX.get_or_init(|| std::sync::Mutex::new(String::new()));
+    if let Ok(mut g) = lock.lock() {
+        *g = label.trim().to_string();
+    }
+}
+
 pub fn notify_incoming(msg: IncomingMessage) {
     let focused = super::tray::window_focused();
     let cfg = window_state::settings();
@@ -389,13 +398,23 @@ pub fn notify_incoming(msg: IncomingMessage) {
     if should_play_incoming_sound(&cfg, &msg, now) {
         super::sound::play_notification_sound();
     }
-    let req = {
+    let mut req = {
         let Ok(mut st) = state().lock() else {
             return;
         };
         st.decide(&cfg, focused, &msg, now)
     };
-    let Some(req) = req else { return };
+    let Some(ref mut req_ref) = req else { return };
+    if zalo_app::profiles::active_profile_id() != zalo_app::profiles::DEFAULT_PROFILE_ID {
+        if let Some(lbl) = ACCOUNT_PREFIX
+            .get()
+            .and_then(|l| l.lock().ok())
+            .filter(|s| !s.is_empty())
+        {
+            req_ref.title = format!("[{}] {}", lbl, req_ref.title);
+        }
+    }
+    let req = req.unwrap();
     std::thread::spawn(move || show(&req));
 }
 

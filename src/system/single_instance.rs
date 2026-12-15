@@ -43,6 +43,93 @@ impl Drop for InstanceGuard {
     }
 }
 
+static ACTIVE_GUARD: std::sync::OnceLock<std::sync::Mutex<Option<InstanceGuard>>> =
+    std::sync::OnceLock::new();
+
+pub fn store_current_guard(guard: InstanceGuard) {
+    let lock = ACTIVE_GUARD.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(mut g) = lock.lock() {
+        *g = Some(guard);
+    }
+}
+
+/// Chủ động nhả khoá single-instance (Mutex/Event hoặc Unix socket) trước khi thoát
+/// hoặc khi chuẩn bị bàn giao cho tiến trình mới sau cập nhật.
+pub fn release_current_guard() {
+    if let Some(lock) = ACTIVE_GUARD.get() {
+        if let Ok(mut g) = lock.lock() {
+            let _ = g.take();
+        }
+    }
+}
+
+/// Đọc `--wait-pid <pid>` hoặc `--wait-pid=<pid>` từ đối số dòng lệnh.
+pub fn parse_wait_pid_from_args<I, S>(args: I) -> Option<u32>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut it = args.into_iter().skip(1);
+    while let Some(arg) = it.next() {
+        let a = arg.as_ref().trim();
+        if let Some(val) = a.strip_prefix("--wait-pid=") {
+            if let Ok(pid) = val.trim().parse::<u32>() {
+                if pid > 0 {
+                    return Some(pid);
+                }
+            }
+        } else if a == "--wait-pid" {
+            if let Some(next) = it.next() {
+                if let Ok(pid) = next.as_ref().trim().parse::<u32>() {
+                    if pid > 0 {
+                        return Some(pid);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Chờ tiến trình cũ (`--wait-pid`) kết thúc hẳn trước khi chiếm quyền single-instance,
+/// triệt tiêu race-condition khi tự khởi động lại sau cập nhật.
+pub fn wait_for_old_process_if_requested() {
+    let Some(old_pid) = parse_wait_pid_from_args(std::env::args()) else {
+        return;
+    };
+    if old_pid == std::process::id() {
+        return;
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+        const SYNCHRONIZE_ACCESS: u32 = 0x0010_0000;
+        let h = unsafe { OpenProcess(SYNCHRONIZE_ACCESS, 0, old_pid) };
+        if !h.is_null() {
+            unsafe {
+                let _ = WaitForSingleObject(h, 8000);
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        let start = std::time::Instant::now();
+        let timeout = std::time::Duration::from_secs(8);
+        while start.elapsed() < timeout {
+            let alive = unsafe { libc::kill(old_pid as libc::pid_t, 0) } == 0
+                || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+            if !alive {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
 /// Thử chiếm quyền instance duy nhất:
 /// - `Some(guard)`: đây là instance chính — giữ `guard` sống đến khi app thoát.
 /// - `None`: đã có một instance Zalux khác đang chạy và đã được yêu cầu nổi cửa sổ lên;
@@ -76,16 +163,83 @@ pub fn acquire_or_activate() -> Option<InstanceGuard> {
 }
 
 #[cfg(unix)]
-fn unix_socket_path() -> std::path::PathBuf {
+fn unix_socket_path_for(profile_id: &str) -> std::path::PathBuf {
+    let fname = if profile_id == zalo_app::profiles::DEFAULT_PROFILE_ID {
+        "zalo-rust.sock".to_string()
+    } else {
+        format!("zalo-rust-{profile_id}.sock")
+    };
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
         let p = std::path::PathBuf::from(dir);
         if p.is_dir() {
-            return p.join("zalo-rust.sock");
+            return p.join(fname);
         }
     }
     let dir = super::window_state::shell_data_dir();
     let _ = std::fs::create_dir_all(&dir);
-    dir.join("zalo-rust.sock")
+    dir.join(fname)
+}
+
+#[cfg(unix)]
+fn unix_socket_path() -> std::path::PathBuf {
+    unix_socket_path_for(zalo_app::profiles::active_profile_id())
+}
+
+#[cfg(target_os = "windows")]
+fn windows_names_for(profile_id: &str) -> (String, String) {
+    if profile_id == zalo_app::profiles::DEFAULT_PROFILE_ID {
+        (
+            "Local\\ZaloRustSingleInstanceMutex_v1".to_string(),
+            "Local\\ZaloRustShowMainEvent_v1".to_string(),
+        )
+    } else {
+        (
+            format!("Local\\ZaloRustSingleInstanceMutex_v1_{profile_id}"),
+            format!("Local\\ZaloRustShowMainEvent_v1_{profile_id}"),
+        )
+    }
+}
+
+/// Kiểm tra một hồ sơ có đang chạy trong tiến trình khác hay không (không đánh thức cửa sổ đó).
+pub fn is_profile_running(profile_id: &str) -> bool {
+    let clean = zalo_app::profiles::sanitize_profile_id(profile_id)
+        .unwrap_or_else(|| zalo_app::profiles::DEFAULT_PROFILE_ID.to_string());
+    if clean == zalo_app::profiles::active_profile_id() {
+        return true;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW};
+        let (_, event_s) = windows_names_for(&clean);
+        let event_w: Vec<u16> = event_s.encode_utf16().chain(std::iter::once(0)).collect();
+        let ev = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, event_w.as_ptr()) };
+        if !ev.is_null() {
+            unsafe {
+                let _ = CloseHandle(ev);
+            }
+            return true;
+        }
+        false
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        use std::time::Duration;
+        let sock_path = unix_socket_path_for(&clean);
+        if let Ok(mut stream) = UnixStream::connect(&sock_path) {
+            let _ = stream.set_write_timeout(Some(Duration::from_millis(250)));
+            let _ = stream.write_all(b"PING\n");
+            let _ = stream.flush();
+            return true;
+        }
+        false
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        false
+    }
 }
 
 #[cfg(unix)]
@@ -130,6 +284,9 @@ fn acquire_unix() -> Option<InstanceGuard> {
                 let mut buf = [0u8; 32];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let cmd = std::str::from_utf8(&buf[..n]).unwrap_or("").trim();
+                if cmd.eq_ignore_ascii_case("PING") {
+                    continue;
+                }
                 if cmd.is_empty() || cmd.eq_ignore_ascii_case("SHOW") {
                     super::tray::request_show_main();
                 }
@@ -157,8 +314,9 @@ fn acquire_windows() -> Option<InstanceGuard> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    let mutex_name = to_wide("Local\\ZaloRustSingleInstanceMutex_v1");
-    let event_name = to_wide("Local\\ZaloRustShowMainEvent_v1");
+    let (mutex_s, event_s) = windows_names_for(zalo_app::profiles::active_profile_id());
+    let mutex_name = to_wide(&mutex_s);
+    let event_name = to_wide(&event_s);
 
     let mutex = unsafe { CreateMutexW(ptr::null(), 1, mutex_name.as_ptr()) };
     if mutex.is_null() {
@@ -204,4 +362,49 @@ fn acquire_windows() -> Option<InstanceGuard> {
         _mutex_handle: mutex as usize,
         _event_handle: event as usize,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_instance_identifiers_are_isolated_per_profile() {
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(
+                windows_names_for("default"),
+                (
+                    "Local\\ZaloRustSingleInstanceMutex_v1".to_string(),
+                    "Local\\ZaloRustShowMainEvent_v1".to_string()
+                )
+            );
+            assert_ne!(windows_names_for("default"), windows_names_for("work"));
+            assert_ne!(windows_names_for("work"), windows_names_for("acc2"));
+        }
+        #[cfg(unix)]
+        {
+            assert_ne!(unix_socket_path_for("default"), unix_socket_path_for("work"));
+        }
+    }
+
+    #[test]
+    fn parse_wait_pid_accepts_valid_flags_and_rejects_zero_or_invalid() {
+        assert_eq!(
+            parse_wait_pid_from_args(["zalo-rust", "--wait-pid", "4321"]),
+            Some(4321)
+        );
+        assert_eq!(
+            parse_wait_pid_from_args(["zalo-rust", "--profile", "work", "--wait-pid=9876"]),
+            Some(9876)
+        );
+        assert_eq!(
+            parse_wait_pid_from_args(["zalo-rust", "--wait-pid", "0"]),
+            None
+        );
+        assert_eq!(
+            parse_wait_pid_from_args(["zalo-rust", "--wait-pid", "abc"]),
+            None
+        );
+    }
 }

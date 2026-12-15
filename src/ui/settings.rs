@@ -2453,9 +2453,9 @@ impl SettingsModalView {
             }
             UpdatePhase::Applying(release) => {
                 let text = if lang.is_en() {
-                    format!("Applying v{}…", release.version)
+                    format!("Applying v{} and reopening app…", release.version)
                 } else {
-                    format!("Đang áp dụng v{}…", release.version)
+                    format!("Đang cài đặt v{} và tự mở lại ứng dụng…", release.version)
                 };
                 (text, pal.accent_fg, Some(1.0), None, None)
             }
@@ -2803,7 +2803,7 @@ impl SettingsModalView {
         );
 
         let st_auto = self.store.clone();
-        let st_upd = self.store.clone();
+        let st_upd_auto = self.store.clone();
         let st_tray = self.store.clone();
 
         // Tầng 2: Khối gộp công tắc Hệ thống (1 khung, kẻ mảnh line_soft)
@@ -2878,17 +2878,46 @@ impl SettingsModalView {
                 ),
                 cfg.auto_check_updates,
                 false,
-                true,
+                false,
                 pal,
                 move |v, window, cx| {
                     apply_shell_patch(
-                        &st_upd,
+                        &st_upd_auto,
                         json!({ "auto_check_updates": v }),
                         Some(window),
                         cx,
                     );
                 },
-            ));
+            ))
+            .child({
+                let st_restart = self.store.clone();
+                grouped_toggle_row(
+                    "set-sys-autorestart-update",
+                    IconKind::RotateCw,
+                    t(
+                        lang,
+                        "Tự mở lại sau khi cập nhật xong",
+                        "Auto-relaunch after update",
+                    ),
+                    t(
+                        lang,
+                        "Tải xong sẽ tự áp dụng và khởi động lại ngay (tạm hoãn nếu đang gọi)",
+                        "Automatically apply & reopen once verified (deferred during active calls)",
+                    ),
+                    cfg.auto_restart_after_update,
+                    false,
+                    true,
+                    pal,
+                    move |v, window, cx| {
+                        apply_shell_patch(
+                            &st_restart,
+                            json!({ "auto_restart_after_update": v }),
+                            Some(window),
+                            cx,
+                        );
+                    },
+                )
+            });
 
         // Tầng 2b: Phím tắt dạng lưới 2×2 cân đối (bỏ nút Thoát Zalux thừa)
         let shortcuts_card = div()

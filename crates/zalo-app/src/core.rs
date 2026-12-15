@@ -670,7 +670,8 @@ pub fn data_dir_from(
     Ok(base.join("me.zalo.lite.unofficial"))
 }
 
-pub fn default_data_dir() -> Result<PathBuf, String> {
+/// Thư mục dữ liệu gốc dùng chung (chứa `profiles.json`, `updates/` và dữ liệu hồ sơ `default`).
+pub fn base_data_dir() -> Result<PathBuf, String> {
     #[cfg(target_os = "windows")]
     {
         if let Some(p) = std::env::var_os("APPDATA")
@@ -705,6 +706,16 @@ pub fn default_data_dir() -> Result<PathBuf, String> {
     let xdg = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let home = std::env::var_os("HOME").map(PathBuf::from);
     data_dir_from(xdg, home)
+}
+
+/// Thư mục dữ liệu của hồ sơ hiện tại (`base_data_dir()` cho `"default"`,
+/// hoặc `<base_data_dir>/profiles/<id>` khi chạy với `--profile <id>`).
+pub fn default_data_dir() -> Result<PathBuf, String> {
+    let base = base_data_dir()?;
+    Ok(crate::profiles::profile_data_dir(
+        &base,
+        crate::profiles::active_profile_id(),
+    ))
 }
 
 #[cfg(test)]

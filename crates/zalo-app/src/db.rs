@@ -11,7 +11,7 @@ use crate::chat::{
 };
 
 /// Bản ghi 1 tệp/media đã lưu trong kho nội bộ của tài khoản (`accounts/<uid>/files/...`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LocalFileRow {
     pub file_key: String,
     pub thread_id: String,
@@ -22,6 +22,7 @@ pub struct LocalFileRow {
     pub size_bytes: u64,
     pub downloaded_at: i64,
     pub last_accessed_at: i64,
+    pub sha256: String,
 }
 
 /// Thống kê lịch sử tương tác theo từng hội thoại (phục vụ Quản lý bạn bè & Quản lý nhóm).
@@ -881,6 +882,14 @@ fn init_schema(conn: &rusqlite::Connection) -> Result<(), String> {
         );
         let _ = conn.execute(
             "ALTER TABLE conversations ADD COLUMN member_avatars TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "ALTER TABLE local_files ADD COLUMN sha256 TEXT NOT NULL DEFAULT ''",
+            [],
+        );
+        let _ = conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_lf_sha256 ON local_files(sha256) WHERE sha256 != ''",
             [],
         );
         // Dọn các index thừa/chồng chéo:
@@ -7090,14 +7099,29 @@ fn merge_call_content(old: &str, new: &str) -> String {
         .unwrap_or_default()
     }
 
+    fn map_local_file_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<LocalFileRow> {
+        Ok(LocalFileRow {
+            file_key: r.get(0)?,
+            thread_id: r.get(1)?,
+            msg_id: r.get(2)?,
+            kind: r.get(3)?,
+            file_name: r.get(4)?,
+            local_path: r.get(5)?,
+            size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
+            downloaded_at: r.get(7)?,
+            last_accessed_at: r.get(8)?,
+            sha256: r.get::<_, Option<String>>(9)?.unwrap_or_default(),
+        })
+    }
+
     /// Ghi hoặc cập nhật chỉ mục 1 tệp/media đã lưu trong kho nội bộ của tài khoản (`local_files`).
     pub fn upsert_local_file(&self, row: &LocalFileRow) {
         let Ok(conn) = self.lock() else {
             return;
         };
         let _ = conn.execute(
-            "INSERT INTO local_files (file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO local_files (file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at, sha256)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(file_key) DO UPDATE SET
                  thread_id = CASE WHEN excluded.thread_id != '' THEN excluded.thread_id ELSE local_files.thread_id END,
                  msg_id = CASE WHEN excluded.msg_id != '' THEN excluded.msg_id ELSE local_files.msg_id END,
@@ -7105,7 +7129,8 @@ fn merge_call_content(old: &str, new: &str) -> String {
                  file_name = excluded.file_name,
                  local_path = excluded.local_path,
                  size_bytes = excluded.size_bytes,
-                 last_accessed_at = excluded.last_accessed_at",
+                 last_accessed_at = excluded.last_accessed_at,
+                 sha256 = CASE WHEN excluded.sha256 != '' THEN excluded.sha256 ELSE local_files.sha256 END",
             rusqlite::params![
                 row.file_key,
                 row.thread_id,
@@ -7116,8 +7141,51 @@ fn merge_call_content(old: &str, new: &str) -> String {
                 row.size_bytes as i64,
                 row.downloaded_at,
                 row.last_accessed_at,
+                row.sha256,
             ],
         );
+    }
+
+    /// Ghi hàng loạt chỉ mục `local_files` trong 1 transaction `Immediate` (giảm xung đột lock khi import).
+    pub fn upsert_local_files_batch(&self, rows: &[LocalFileRow]) {
+        if rows.is_empty() {
+            return;
+        }
+        let Ok(mut conn) = self.lock() else {
+            return;
+        };
+        let Ok(tx) = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
+            return;
+        };
+        if let Ok(mut stmt) = tx.prepare_cached(
+            "INSERT INTO local_files (file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at, sha256)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(file_key) DO UPDATE SET
+                 thread_id = CASE WHEN excluded.thread_id != '' THEN excluded.thread_id ELSE local_files.thread_id END,
+                 msg_id = CASE WHEN excluded.msg_id != '' THEN excluded.msg_id ELSE local_files.msg_id END,
+                 kind = excluded.kind,
+                 file_name = excluded.file_name,
+                 local_path = excluded.local_path,
+                 size_bytes = excluded.size_bytes,
+                 last_accessed_at = excluded.last_accessed_at,
+                 sha256 = CASE WHEN excluded.sha256 != '' THEN excluded.sha256 ELSE local_files.sha256 END",
+        ) {
+            for row in rows {
+                let _ = stmt.execute(rusqlite::params![
+                    row.file_key,
+                    row.thread_id,
+                    row.msg_id,
+                    row.kind,
+                    row.file_name,
+                    row.local_path,
+                    row.size_bytes as i64,
+                    row.downloaded_at,
+                    row.last_accessed_at,
+                    row.sha256,
+                ]);
+            }
+        }
+        let _ = tx.commit();
     }
 
     /// Tra cứu chỉ đọc (`with_read`, 0% ghi trên mỗi lượt đọc `[MED-07]`) bản ghi tệp cục bộ theo `file_key`.
@@ -7128,24 +7196,34 @@ fn merge_call_content(old: &str, new: &str) -> String {
         let row = self
             .with_read(|conn| {
                 conn.prepare_cached(
-                    "SELECT file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at
+                    "SELECT file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at, COALESCE(sha256, '')
                      FROM local_files WHERE file_key = ?1",
                 )
-                .and_then(|mut st| {
-                    st.query_row(rusqlite::params![file_key], |r| {
-                        Ok(LocalFileRow {
-                            file_key: r.get(0)?,
-                            thread_id: r.get(1)?,
-                            msg_id: r.get(2)?,
-                            kind: r.get(3)?,
-                            file_name: r.get(4)?,
-                            local_path: r.get(5)?,
-                            size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
-                            downloaded_at: r.get(7)?,
-                            last_accessed_at: r.get(8)?,
-                        })
-                    })
-                })
+                .and_then(|mut st| st.query_row(rusqlite::params![file_key], Self::map_local_file_row))
+                .ok()
+            })
+            .ok()
+            .flatten()?;
+        if !row.local_path.is_empty() && Path::new(&row.local_path).is_file() {
+            Some(row)
+        } else {
+            None
+        }
+    }
+
+    /// Tra cứu chỉ đọc bản ghi tệp cục bộ theo `sha256` (dùng partial index `idx_lf_sha256`, chống nhập trùng lặp).
+    pub fn lookup_local_file_by_sha256(&self, sha256: &str) -> Option<LocalFileRow> {
+        let key = sha256.trim();
+        if key.is_empty() {
+            return None;
+        }
+        let row = self
+            .with_read(|conn| {
+                conn.prepare_cached(
+                    "SELECT file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at, COALESCE(sha256, '')
+                     FROM local_files WHERE sha256 = ?1 AND sha256 != '' LIMIT 1",
+                )
+                .and_then(|mut st| st.query_row(rusqlite::params![key], Self::map_local_file_row))
                 .ok()
             })
             .ok()
@@ -7161,24 +7239,12 @@ fn merge_call_content(old: &str, new: &str) -> String {
     pub fn list_local_files(&self) -> Vec<LocalFileRow> {
         self.with_read(|conn| {
             let Ok(mut stmt) = conn.prepare_cached(
-                "SELECT file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at
+                "SELECT file_key, thread_id, msg_id, kind, file_name, local_path, size_bytes, downloaded_at, last_accessed_at, COALESCE(sha256, '')
                  FROM local_files ORDER BY downloaded_at DESC",
             ) else {
                 return Vec::new();
             };
-            let Ok(rows) = stmt.query_map([], |r| {
-                Ok(LocalFileRow {
-                    file_key: r.get(0)?,
-                    thread_id: r.get(1)?,
-                    msg_id: r.get(2)?,
-                    kind: r.get(3)?,
-                    file_name: r.get(4)?,
-                    local_path: r.get(5)?,
-                    size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
-                    downloaded_at: r.get(7)?,
-                    last_accessed_at: r.get(8)?,
-                })
-            }) else {
+            let Ok(rows) = stmt.query_map([], Self::map_local_file_row) else {
                 return Vec::new();
             };
             rows.flatten().collect()
@@ -7497,25 +7563,13 @@ fn merge_call_content(old: &str, new: &str) -> String {
         self.with_read(|conn| {
             let mut stmt = match conn.prepare(
                 "SELECT file_key, thread_id, msg_id, kind, file_name, local_path,
-                        size_bytes, downloaded_at, last_accessed_at
+                        size_bytes, downloaded_at, last_accessed_at, COALESCE(sha256, '')
                  FROM local_files ORDER BY downloaded_at ASC",
             ) {
                 Ok(s) => s,
                 Err(_) => return Vec::new(),
             };
-            stmt.query_map([], |r| {
-                Ok(LocalFileRow {
-                    file_key: r.get(0)?,
-                    thread_id: r.get(1)?,
-                    msg_id: r.get(2)?,
-                    kind: r.get(3)?,
-                    file_name: r.get(4)?,
-                    local_path: r.get(5)?,
-                    size_bytes: r.get::<_, i64>(6)?.max(0) as u64,
-                    downloaded_at: r.get(7)?,
-                    last_accessed_at: r.get(8)?,
-                })
-            })
+            stmt.query_map([], Self::map_local_file_row)
             .ok()
             .map(|iter| {
                 iter.flatten()
@@ -7525,6 +7579,36 @@ fn merge_call_content(old: &str, new: &str) -> String {
                     })
                     .collect()
             })
+            .unwrap_or_default()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Liệt kê các tin nhắn media (`chat.photo`, video, tệp) trên `read_conn` để đối chiếu tên tệp khi nhập từ Zalo PC.
+    pub fn list_media_match_rows(&self) -> Vec<(String, String, String, String, i64)> {
+        self.with_read(|conn| {
+            let mut stmt = match conn.prepare(
+                "SELECT thread_id, COALESCE(msg_id, ''), COALESCE(msg_type, ''), COALESCE(content, ''), ts
+                 FROM messages
+                 WHERE msg_type IN ('chat.photo','chat.doodle','chat.video.msg','chat.video','chat.video.live.msg','share.file','chat.file')
+                   AND COALESCE(trashed, 0) = 0
+                   AND COALESCE(hidden, 0) = 0
+                 ORDER BY ts DESC, id DESC",
+            ) {
+                Ok(s) => s,
+                Err(_) => return Vec::new(),
+            };
+            stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })
+            .ok()
+            .map(|iter| iter.flatten().collect())
             .unwrap_or_default()
         })
         .unwrap_or_default()
@@ -11291,6 +11375,7 @@ mod tests {
             size_bytes: 123,
             downloaded_at: 1000,
             last_accessed_at: 1000,
+            sha256: String::new(),
         });
         db2.upsert_msg_status("t1", "u1", 10, 10, 1000);
         db2.upsert_sync_watermark("p1", "t1", 1, 2, true);
@@ -11477,5 +11562,64 @@ mod tests {
         let wms = db.get_sync_watermarks();
         assert_eq!(wms.get("oneone/A"), Some(&(50, 600, true)));
         assert_eq!(wms.get("group/B"), Some(&(200, 900, true)));
+    }
+
+    #[test]
+    fn local_files_sha256_lookup_uses_partial_index_and_batch_upsert() {
+        let dir = TempDir::new("lf_sha256");
+        let db = Db::open(&dir.0).expect("open");
+        let img = dir.0.join("sample.jpg");
+        std::fs::write(&img, b"\xff\xd8\xff\xe0test").unwrap();
+        let img_str = img.to_string_lossy().to_string();
+
+        db.upsert_local_files_batch(&[LocalFileRow {
+            file_key: "https://f.zdn.vn/pic1.jpg".into(),
+            thread_id: "t_1".into(),
+            msg_id: "m_1".into(),
+            kind: "image".into(),
+            file_name: "sample.jpg".into(),
+            local_path: img_str.clone(),
+            size_bytes: 8,
+            downloaded_at: 1000,
+            last_accessed_at: 1000,
+            sha256: "deadbeef1234".into(),
+        }]);
+
+        let hit = db
+            .lookup_local_file_by_sha256("deadbeef1234")
+            .expect("sha256 hit");
+        assert_eq!(hit.local_path, img_str);
+        assert_eq!(hit.sha256, "deadbeef1234");
+
+        let plan: String = db
+            .with_read(|conn| {
+                conn.query_row(
+                    "EXPLAIN QUERY PLAN SELECT file_key FROM local_files WHERE sha256 = ?1 AND sha256 != '' LIMIT 1",
+                    rusqlite::params!["deadbeef1234"],
+                    |r| r.get::<_, String>(3),
+                )
+            })
+            .unwrap()
+            .unwrap();
+        assert!(
+            plan.contains("idx_lf_sha256"),
+            "truy vấn sha256 phải dùng partial index idx_lf_sha256, nhận được: {plan}"
+        );
+
+        db.cache_message(
+            "t_1",
+            "in",
+            "An",
+            "[Ảnh]",
+            2000,
+            Some("m_img"),
+            None,
+            "chat.photo",
+            r#"{"href":"https://b-f11-zpc.zdn.vn/1/sample.jpg"}"#,
+        );
+        let rows = db.list_media_match_rows();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "t_1");
+        assert_eq!(rows[0].1, "m_img");
     }
 }

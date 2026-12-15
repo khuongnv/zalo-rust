@@ -4113,6 +4113,134 @@ pub fn clear_account_storage(
     core().clear_account_storage(thread_ids, scope, clear_thumbs, clear_legacy)
 }
 
+/// Dò các thư mục `Zalo Received Files` dạng rõ của Zalo PC chính thống trên máy.
+pub fn detect_zalopc_sources() -> zalo_app::media_import::ZaloPcDetectInfo {
+    zalo_app::media_import::detect_zalopc_sources()
+}
+
+/// Quét thư mục ảnh/tệp Zalo PC trên background pool trước khi nhập.
+pub fn scan_zalopc_folder(
+    dir: std::path::PathBuf,
+) -> Result<zalo_app::media_import::ZaloPcScanSummary, String> {
+    core().scan_zalopc_folder(&dir)
+}
+
+/// Nhập ảnh/video/tệp từ thư mục Zalo PC vào kho tài khoản hiện tại.
+pub fn import_zalopc_folder<F>(
+    opts: zalo_app::media_import::ImportZaloPcOptions,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    on_progress: F,
+) -> Result<zalo_app::media_import::ImportReport, String>
+where
+    F: FnMut(zalo_app::media_import::ImportProgress),
+{
+    core().import_zalopc_folder(opts, cancel, on_progress)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileStatus {
+    pub entry: zalo_app::profiles::ProfileEntry,
+    pub running: bool,
+    pub is_current: bool,
+}
+
+pub fn active_profile_id() -> &'static str {
+    zalo_app::profiles::active_profile_id()
+}
+
+pub fn active_profile_label() -> String {
+    let cur = active_profile_id();
+    if let Ok(base) = zalo_app::base_data_dir() {
+        if let Some(found) = zalo_app::profiles::list_profiles(&base)
+            .into_iter()
+            .find(|p| p.id == cur)
+        {
+            return found.label;
+        }
+    }
+    cur.to_string()
+}
+
+pub fn list_profiles() -> Vec<ProfileStatus> {
+    let cur = active_profile_id();
+    let Ok(base) = zalo_app::base_data_dir() else {
+        return Vec::new();
+    };
+    zalo_app::profiles::list_profiles(&base)
+        .into_iter()
+        .map(|entry| {
+            let is_current = entry.id == cur;
+            let running = is_current || crate::system::single_instance::is_profile_running(&entry.id);
+            ProfileStatus {
+                entry,
+                running,
+                is_current,
+            }
+        })
+        .collect()
+}
+
+pub fn create_profile(label: &str) -> Result<zalo_app::profiles::ProfileEntry, String> {
+    let base = zalo_app::base_data_dir()?;
+    zalo_app::profiles::create_profile(&base, label)
+}
+
+pub fn rename_profile(id: &str, label: &str) -> Result<zalo_app::profiles::ProfileEntry, String> {
+    let base = zalo_app::base_data_dir()?;
+    zalo_app::profiles::rename_profile(&base, id, label)
+}
+
+pub fn delete_profile(id: &str) -> Result<(), String> {
+    if id == active_profile_id() {
+        return Err("Không thể xoá hồ sơ đang mở ở cửa sổ hiện tại".into());
+    }
+    if crate::system::single_instance::is_profile_running(id) {
+        return Err("Hãy đóng cửa sổ của hồ sơ này trước khi xoá".into());
+    }
+    let base = zalo_app::base_data_dir()?;
+    zalo_app::profiles::delete_profile(&base, id)
+}
+
+pub fn sync_current_profile_metadata(uid: &str, display_name: &str, avatar_url: &str) {
+    if let Ok(base) = zalo_app::base_data_dir() {
+        zalo_app::profiles::sync_profile_metadata(
+            &base,
+            active_profile_id(),
+            uid,
+            display_name,
+            avatar_url,
+        );
+    }
+}
+
+pub fn clear_current_profile_metadata() {
+    if let Ok(base) = zalo_app::base_data_dir() {
+        zalo_app::profiles::clear_profile_session_meta(&base, active_profile_id());
+    }
+}
+
+/// Khởi chạy một cửa sổ Zalo Rust độc lập cho hồ sơ `id` (hoặc nổi cửa sổ lên nếu đang mở).
+pub fn launch_profile(id: &str) -> Result<(), String> {
+    let clean = zalo_app::profiles::sanitize_profile_id(id)
+        .ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--profile").arg(&clean);
+    cmd.stdin(std::process::Stdio::null());
+    cmd.stdout(std::process::Stdio::null());
+    cmd.stderr(std::process::Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Không thể mở cửa sổ hồ sơ {clean}: {e}"))
+}
+
 /// Bảo trì nền mặc định 1 lần (không chặn UI, không cần người dùng bấm nút):
 /// - Chuyển các tệp cũ trong `downloads/` vào đúng thư mục riêng từng hội thoại `accounts/<uid>/files/<tid>/`.
 /// - Nâng cấp index gọn, dọn telemetry `propertyExt` vô nghĩa và `VACUUM` DB.

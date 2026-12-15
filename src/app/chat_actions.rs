@@ -439,8 +439,22 @@ pub fn load_me(store: Entity<AppStore>, cx: &mut App) {
             if !me.uid.is_empty() && s.my_uid.is_empty() {
                 s.my_uid = me.uid.clone();
             }
+            let sync_uid = if !me.uid.is_empty() {
+                me.uid.clone()
+            } else {
+                s.my_uid.clone()
+            };
+            let sync_name = me.name.clone();
+            let sync_ava = me.avatar.clone();
             s.me = me;
             cx.notify();
+            if !sync_name.trim().is_empty() {
+                crate::system::tray::set_account_label(&sync_name);
+                crate::system::notification::set_account_label(&sync_name);
+            }
+            spawn_bg(async move {
+                api::sync_current_profile_metadata(&sync_uid, &sync_name, &sync_ava);
+            });
         });
     })
     .detach();

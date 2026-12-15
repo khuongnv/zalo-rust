@@ -72,10 +72,16 @@ fn open_main_window(
     } else {
         WindowBounds::Windowed(bounds)
     };
-    let initial_title = if logged_in && !me_name.is_empty() {
-        format!("Zalo Rust - {me_name}")
+    let prof_id = api::active_profile_id();
+    let prof_tag = if prof_id != zalo_app::profiles::DEFAULT_PROFILE_ID {
+        format!(" [{prof_id}]")
     } else {
-        "Zalo Rust".to_string()
+        String::new()
+    };
+    let initial_title = if logged_in && !me_name.is_empty() {
+        format!("Zalo Rust{prof_tag} - {me_name}")
+    } else {
+        format!("Zalo Rust{prof_tag}")
     };
 
     let opts = WindowOptions {
@@ -340,11 +346,15 @@ fn main() {
     // Đánh dấu mốc boot cho startup grace gate của tray/SNI menu echo.
     system::note_boot();
 
+    // Nếu vừa khởi động lại từ bản cập nhật, chờ tiến trình cũ thoát hẳn trước khi kiểm tra single-instance.
+    system::single_instance::wait_for_old_process_if_requested();
+
     // Chống mở trùng nhiều instance (Linux / Windows / macOS):
     // nếu đã có Zalux đang chạy, kích hoạt cửa sổ cũ nổi lên rồi thoát gọn tiến trình mới.
-    let Some(_instance_guard) = system::single_instance::acquire_or_activate() else {
+    let Some(instance_guard) = system::single_instance::acquire_or_activate() else {
         return;
     };
+    system::single_instance::store_current_guard(instance_guard);
 
     // Khởi tạo Tokio runtime nền & giữ EnterGuard sống xuyên suốt event loop GPUI
     // để bất kỳ mã async/Tokio nào chạm luồng chính cũng không bao giờ panic.
@@ -554,6 +564,7 @@ fn main() {
                         });
                     }
                     system::mark_quitting();
+                    system::single_instance::release_current_guard();
                     for win in cx.windows() {
                         let _ = win.update(cx, |_, window, _| window.remove_window());
                     }
@@ -650,6 +661,7 @@ fn main() {
         cx.activate(true);
     });
 
+    system::single_instance::release_current_guard();
     drop(_tokio_guard);
 }
 

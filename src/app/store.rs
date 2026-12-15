@@ -168,6 +168,10 @@ pub struct AppStore {
     pub backup_viewer: Option<BackupViewerState>,
     pub backup_viewer_loading: bool,
     pub backup_viewer_err: String,
+    pub zalopc_import_cancel: Option<Arc<AtomicBool>>,
+    pub zalopc_import_running: bool,
+    pub accounts_modal_open: bool,
+    pub active_profile_label: String,
     /// Mở modal Quản lý tương tác (`Some(0)` = Bạn bè, `Some(1)` = Nhóm).
     pub contact_manager_open: Option<usize>,
     pub sync_msg: String,
@@ -403,6 +407,10 @@ impl AppStore {
             backup_viewer: None,
             backup_viewer_loading: false,
             backup_viewer_err: String::new(),
+            zalopc_import_cancel: None,
+            zalopc_import_running: false,
+            accounts_modal_open: false,
+            active_profile_label: String::new(),
             contact_manager_open: None,
             sync_msg: String::new(),
             sync_progress: SyncProgress::default(),
@@ -697,6 +705,11 @@ impl AppStore {
         self.backup_viewer = None;
         self.backup_viewer_loading = false;
         self.backup_viewer_err.clear();
+        if let Some(cancel) = self.zalopc_import_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.zalopc_import_running = false;
+        self.accounts_modal_open = false;
         self.select_mode = false;
         self.selected_msgs.clear();
         self.forward_for = None;
@@ -890,6 +903,11 @@ impl AppStore {
         self.backup_viewer = None;
         self.backup_viewer_loading = false;
         self.backup_viewer_err.clear();
+        if let Some(cancel) = self.zalopc_import_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.zalopc_import_running = false;
+        self.accounts_modal_open = false;
         self.contact_manager_open = None;
         self.logout_confirm = false;
         self.profile_modal_open = false;

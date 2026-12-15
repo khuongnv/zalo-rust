@@ -160,11 +160,22 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                             div()
                                 .text_size(px(12.0))
                                 .text_color(pal.muted)
-                                .child(t(
-                                    lang,
-                                    "Nhắn tin máy tính · thuần Rust",
-                                    "Desktop messaging · Pure Rust",
-                                )),
+                                .child({
+                                    let pid = crate::api::active_profile_id();
+                                    if pid != zalo_app::profiles::DEFAULT_PROFILE_ID {
+                                        format!(
+                                            "{}: {pid}",
+                                            t(lang, "Hồ sơ", "Profile")
+                                        )
+                                    } else {
+                                        t(
+                                            lang,
+                                            "Nhắn tin máy tính · thuần Rust",
+                                            "Desktop messaging · Pure Rust",
+                                        )
+                                        .to_string()
+                                    }
+                                }),
                         ),
                 ),
         )
@@ -469,31 +480,66 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                 .child(hint_el)
                 .child({
                     let st_viewer = store.clone();
+                    let st_acc = store.clone();
                     div()
-                        .id("login-open-backup-viewer")
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .rounded(px(8.0))
-                        .bg(pal.surface2)
-                        .border_1()
-                        .border_color(pal.border)
+                        .w_full()
                         .flex()
                         .items_center()
-                        .gap(px(6.0))
-                        .text_size(px(11.5))
-                        .text_color(pal.text2)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(pal.surface3))
-                        .on_click(move |_, _, cx| {
-                            cx.stop_propagation();
-                            st_viewer.update(cx, |s, cx| {
-                                s.storage_modal_tab = 2;
-                                s.storage_modal_open = true;
-                                cx.notify();
-                            });
-                        })
-                        .child(icon(IconKind::History, 13.0, pal.muted))
-                        .child(t(lang, "Mở gói Backup Offline", "Open Offline Backup"))
+                        .justify_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .id("login-open-accounts")
+                                .px(px(10.0))
+                                .py(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(pal.surface2)
+                                .border_1()
+                                .border_color(pal.border)
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .text_size(px(11.5))
+                                .text_color(pal.text2)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(pal.surface3))
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    st_acc.update(cx, |s, cx| {
+                                        s.accounts_modal_open = true;
+                                        cx.notify();
+                                    });
+                                })
+                                .child(icon(IconKind::Users, 13.0, pal.accent_fg))
+                                .child(t(lang, "Đa tài khoản", "Profiles")),
+                        )
+                        .child(
+                            div()
+                                .id("login-open-backup-viewer")
+                                .px(px(10.0))
+                                .py(px(6.0))
+                                .rounded(px(8.0))
+                                .bg(pal.surface2)
+                                .border_1()
+                                .border_color(pal.border)
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .text_size(px(11.5))
+                                .text_color(pal.text2)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(pal.surface3))
+                                .on_click(move |_, _, cx| {
+                                    cx.stop_propagation();
+                                    st_viewer.update(cx, |s, cx| {
+                                        s.storage_modal_tab = 2;
+                                        s.storage_modal_open = true;
+                                        cx.notify();
+                                    });
+                                })
+                                .child(icon(IconKind::History, 13.0, pal.muted))
+                                .child(t(lang, "Backup Offline", "Offline Backup")),
+                        )
                 }),
         )
         .into_any_element()

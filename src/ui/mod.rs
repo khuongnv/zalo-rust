@@ -19,6 +19,7 @@ pub mod menu;
 pub mod modals;
 pub mod picker;
 pub mod profile;
+pub mod profile_switcher;
 pub mod rail;
 pub mod reaction;
 pub mod rich;
@@ -28,6 +29,7 @@ pub mod sidebar;
 pub mod contact_manager;
 pub mod storage_modal;
 pub mod theme;
+pub mod zalopc_import_panel;
 
 use std::time::Duration;
 
@@ -64,6 +66,7 @@ pub struct RootShell {
     group_call_invite_modal: Entity<call::GroupCallInviteModalView>,
     call_pill: Entity<call::CallPillView>,
     profile_modal: Entity<profile::ProfileModalView>,
+    accounts_modal: Entity<profile_switcher::ProfileSwitcherModalView>,
     settings_modal: Entity<settings::SettingsModalView>,
     storage_modal: Entity<storage_modal::StorageModalView>,
     contact_manager: Entity<contact_manager::ContactManagerModalView>,
@@ -103,6 +106,8 @@ impl RootShell {
             cx.new(|cx| call::GroupCallInviteModalView::new(store.clone(), window, cx));
         let call_pill = cx.new(|cx| call::CallPillView::new(store.clone(), cx));
         let profile_modal = cx.new(|cx| profile::ProfileModalView::new(store.clone(), window, cx));
+        let accounts_modal =
+            cx.new(|cx| profile_switcher::ProfileSwitcherModalView::new(store.clone(), window, cx));
         let settings_modal =
             cx.new(|cx| settings::SettingsModalView::new(store.clone(), window, cx));
         let storage_modal =
@@ -232,6 +237,7 @@ impl RootShell {
             group_call_invite_modal,
             call_pill,
             profile_modal,
+            accounts_modal,
             settings_modal,
             storage_modal,
             contact_manager,
@@ -282,6 +288,7 @@ impl RootShell {
                     || s.storage_modal_open
                     || s.contact_manager_open.is_some()
                     || s.profile_modal_open
+                    || s.accounts_modal_open
                     || s.person_card.is_some()
                     || s.group_popup_open
                     || s.forward_for.is_some()
@@ -685,15 +692,16 @@ impl Render for RootShell {
             });
         }
 
-        let (logged_in, me_name, theme_name, rail_tab, has_active, show_info, compact_sidebar_open,
+        let (logged_in, me_name, active_prof_lbl, theme_name, rail_tab, has_active, show_info, compact_sidebar_open,
             sidebar_drawer_gen, info_drawer_gen, sticker_open, toast, toast_error,
             person_card, group_popup_open, create_group_open, invite_group_open,
-            group_call_pick_open, group_call_invite_open, profile_modal_open,
+            group_call_pick_open, group_call_invite_open, profile_modal_open, accounts_modal_open,
             settings_open, sync_open, storage_modal_open, contact_manager_open, lightbox_open) = {
             let s = self.store.read(cx);
             (
                 s.logged_in,
                 s.me.name.trim().to_string(),
+                s.active_profile_label.trim().to_string(),
                 s.shell_settings.theme.clone(),
                 s.rail_tab,
                 s.active.is_some(),
@@ -711,6 +719,7 @@ impl Render for RootShell {
                 s.group_call_pick_open,
                 s.group_call_invite_open,
                 s.profile_modal_open,
+                s.accounts_modal_open,
                 s.settings_open,
                 s.sync_open,
                 s.storage_modal_open,
@@ -724,10 +733,21 @@ impl Render for RootShell {
             theme::sync_gpui_component_theme(&theme_name, Some(window), cx);
         }
 
-        let title = if logged_in && !me_name.is_empty() {
-            format!("Zalo Rust - {me_name}")
+        let prof_id = crate::api::active_profile_id();
+        let prof_tag = if prof_id != zalo_app::profiles::DEFAULT_PROFILE_ID {
+            let lbl = if active_prof_lbl.is_empty() {
+                prof_id
+            } else {
+                active_prof_lbl.as_str()
+            };
+            format!(" [{lbl}]")
         } else {
-            "Zalo Rust".to_string()
+            String::new()
+        };
+        let title = if logged_in && !me_name.is_empty() {
+            format!("Zalo Rust{prof_tag} - {me_name}")
+        } else {
+            format!("Zalo Rust{prof_tag}")
         };
         if title != self.last_window_title {
             self.last_window_title = title.clone();
@@ -758,6 +778,18 @@ impl Render for RootShell {
                         .w_full()
                         .child(login::render_login(&self.store, window, cx)),
                 )
+                .when(accounts_modal_open, |d| {
+                    d.child(gpui::deferred(
+                        profile_switcher::render_profile_switcher_modal(&self.accounts_modal),
+                    )
+                    .with_priority(35))
+                })
+                .when(storage_modal_open, |d| {
+                    d.child(gpui::deferred(
+                        storage_modal::render_storage_modal(&self.storage_modal),
+                    )
+                    .with_priority(35))
+                })
                 .when(!toast.is_empty(), |d| {
                     d.child(common::toast_banner(&toast, toast_error, pal))
                 });
@@ -1044,6 +1076,14 @@ impl Render for RootShell {
         }
         if profile_modal_open {
             root = root.child(profile::render_profile_modal(&self.profile_modal));
+        }
+        if accounts_modal_open {
+            root = root.child(
+                gpui::deferred(profile_switcher::render_profile_switcher_modal(
+                    &self.accounts_modal,
+                ))
+                .with_priority(35),
+            );
         }
         if settings_open {
             root = root.child(settings::render_settings_modal(&self.settings_modal));

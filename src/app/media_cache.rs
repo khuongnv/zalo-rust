@@ -426,6 +426,13 @@ pub fn clear_cache() {
     enqueue_drops(dropped);
 }
 
+/// Xoá danh sách URL ảnh lỗi tạm (`failed`) để các ảnh đã hết hạn CDN trước đó thử đọc lại ngay từ kho cục bộ.
+pub fn clear_failed_cache() {
+    if let Ok(mut g) = cache().lock() {
+        g.failed.clear();
+    }
+}
+
 /// Chuyển RGBA8 thành BGRA8 (định dạng nội bộ của `gpui::RenderImage`).
 #[inline]
 pub fn rgba_to_bgra_in_place(buf: &mut [u8]) {

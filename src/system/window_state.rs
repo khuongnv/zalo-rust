@@ -114,6 +114,8 @@ pub struct ShellSettings {
     pub autostart: bool,
     /// Tự động kiểm tra bản cập nhật mới từ GitHub Releases ở nền.
     pub auto_check_updates: bool,
+    /// Tự động áp dụng bản cập nhật và mở lại ứng dụng ngay khi tải & xác thực xong.
+    pub auto_restart_after_update: bool,
     /// Giới hạn render về 60Hz (`false` = mở khoá Full Hz theo màn hình).
     pub cap_60fps: bool,
     /// Phát âm thanh cho notification mới.
@@ -181,6 +183,7 @@ impl Default for ShellSettings {
             minimize_to_tray: true,
             autostart: false,
             auto_check_updates: true,
+            auto_restart_after_update: true,
             cap_60fps: false,
             sound: true,
             noti_sound: String::new(),
@@ -230,6 +233,7 @@ impl ShellSettings {
                 | "minimize_to_tray"
                 | "autostart"
                 | "auto_check_updates"
+                | "auto_restart_after_update"
                 | "cap_60fps"
                 | "sound"
                 | "hide_typing"
@@ -248,6 +252,7 @@ impl ShellSettings {
                         "minimize_to_tray" => out.minimize_to_tray = b,
                         "autostart" => out.autostart = b,
                         "auto_check_updates" => out.auto_check_updates = b,
+                        "auto_restart_after_update" => out.auto_restart_after_update = b,
                         "cap_60fps" => out.cap_60fps = b,
                         "sound" => out.sound = b,
                         "hide_typing" => out.hide_typing = b,
@@ -925,6 +930,7 @@ mod tests {
             minimize_to_tray: true,
             autostart: true,
             auto_check_updates: false,
+            auto_restart_after_update: false,
             cap_60fps: true,
             sound: false,
             noti_sound: "noti-pop.mp3".into(),
@@ -942,7 +948,8 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         let obj = v.as_object().unwrap();
-        assert_eq!(obj.len(), 31);
+        assert_eq!(obj.len(), 32);
+        assert_eq!(v["auto_restart_after_update"], false);
         assert_eq!(v["theme"], "light");
         assert_eq!(v["lang"], "en");
         assert_eq!(v["font_size"], "lg");

@@ -8,9 +8,31 @@ const ORDERING: Ordering = Ordering::SeqCst;
 
 static BADGE_TOTAL: AtomicI64 = AtomicI64::new(0);
 static BADGE_DIRTY: AtomicBool = AtomicBool::new(true);
+static TIP_DIRTY: AtomicBool = AtomicBool::new(false);
+static ACCOUNT_LABEL: std::sync::OnceLock<std::sync::Mutex<String>> = std::sync::OnceLock::new();
 /// Cờ báo cần dựng lại menu khay hệ thống (khi đổi ngôn ngữ `vi`/`en`).
 pub(crate) static MENU_DIRTY: AtomicBool = AtomicBool::new(false);
 static TRAY_NOTIFY: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
+
+pub fn set_account_label(label: &str) {
+    let lock = ACCOUNT_LABEL.get_or_init(|| std::sync::Mutex::new(String::new()));
+    if let Ok(mut g) = lock.lock() {
+        let trimmed = label.trim().to_string();
+        if *g != trimmed {
+            *g = trimmed;
+            TIP_DIRTY.store(true, ORDERING);
+            BADGE_DIRTY.store(true, ORDERING);
+            tray_notify().notify_one();
+        }
+    }
+}
+
+pub fn account_label() -> String {
+    ACCOUNT_LABEL
+        .get()
+        .and_then(|l| l.lock().ok().map(|g| g.clone()))
+        .unwrap_or_default()
+}
 
 fn tray_notify() -> &'static tokio::sync::Notify {
     TRAY_NOTIFY.get_or_init(tokio::sync::Notify::new)
@@ -111,6 +133,19 @@ pub fn window_title(count: i64) -> String {
         TRAY_TITLE.to_string()
     } else {
         format!("({count}) {TRAY_TITLE}")
+    }
+}
+
+pub fn tray_tooltip_title(count: i64, acct_label: &str) -> String {
+    let base = if acct_label.trim().is_empty() {
+        TRAY_TITLE.to_string()
+    } else {
+        format!("{TRAY_TITLE} - {}", acct_label.trim())
+    };
+    if count <= 0 {
+        base
+    } else {
+        format!("({count}) {base}")
     }
 }
 
@@ -338,11 +373,16 @@ mod platform {
 
     impl ksni::Tray for ZaluxTray {
         fn id(&self) -> String {
-            "zalo-rust".to_string()
+            let pid = zalo_app::profiles::active_profile_id();
+            if pid == zalo_app::profiles::DEFAULT_PROFILE_ID {
+                "zalo-rust".to_string()
+            } else {
+                format!("zalo-rust-{pid}")
+            }
         }
 
         fn title(&self) -> String {
-            window_title(self.unread)
+            super::tray_tooltip_title(self.unread, &super::account_label())
         }
 
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -477,9 +517,9 @@ mod platform {
     };
 
     use super::{
-        BADGE_DIRTY, EVENT_TX, MENU_DIRTY, ORDERING, TRAY_ALIVE, TRAY_ICON_SIZE, badge_label,
-        bake_badge, base_icon_rgba, menu_event_is_echo, note_installed,
-        rgba_to_premultiplied_bgra, unread_total, window_title,
+        BADGE_DIRTY, EVENT_TX, MENU_DIRTY, ORDERING, TIP_DIRTY, TRAY_ALIVE, TRAY_ICON_SIZE,
+        account_label, badge_label, bake_badge, base_icon_rgba, menu_event_is_echo, note_installed,
+        rgba_to_premultiplied_bgra, tray_tooltip_title, unread_total,
     };
     use crate::i18n::{Lang, t};
     use crate::system::{EventTx, window_state};
@@ -690,7 +730,7 @@ mod platform {
                 nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 nid.uCallbackMessage = WM_TRAYICON;
                 nid.hIcon = current_icon;
-                write_tip(&mut nid.szTip, &window_title(current_unread));
+                write_tip(&mut nid.szTip, &tray_tooltip_title(current_unread, &account_label()));
 
                 if Shell_NotifyIconW(NIM_ADD, &nid) == 0 {
                     if !current_icon.is_null() {
@@ -712,17 +752,21 @@ mod platform {
                             break;
                         }
                         let badge_dirty = BADGE_DIRTY.swap(false, ORDERING);
+                        let tip_dirty = TIP_DIRTY.swap(false, ORDERING);
                         let _ = MENU_DIRTY.swap(false, ORDERING);
-                        if badge_dirty {
+                        if badge_dirty || tip_dirty {
                             let next_unread = unread_total();
-                            if next_unread != current_unread {
+                            if next_unread != current_unread || tip_dirty {
                                 current_unread = next_unread;
                                 let next_icon = create_hicon_32(&base_rgba, current_unread);
                                 if !next_icon.is_null() {
                                     let prev_icon = current_icon;
                                     current_icon = next_icon;
                                     nid.hIcon = current_icon;
-                                    write_tip(&mut nid.szTip, &window_title(current_unread));
+                                    write_tip(
+                                        &mut nid.szTip,
+                                        &tray_tooltip_title(current_unread, &account_label()),
+                                    );
                                     Shell_NotifyIconW(NIM_MODIFY, &nid);
                                     if !prev_icon.is_null() {
                                         DestroyIcon(prev_icon);
@@ -774,6 +818,8 @@ mod tests {
     fn window_title_with_badge() {
         assert_eq!(window_title(0), "Zalo Rust");
         assert_eq!(window_title(3), "(3) Zalo Rust");
+        assert_eq!(tray_tooltip_title(0, "Công việc"), "Zalo Rust - Công việc");
+        assert_eq!(tray_tooltip_title(5, "Cá nhân"), "(5) Zalo Rust - Cá nhân");
     }
 
     fn blank(size: usize) -> Vec<u8> {

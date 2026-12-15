@@ -160,11 +160,15 @@ pub fn boot_session(store: Entity<AppStore>, cx: &mut App) {
                 }
                 s.session_gen = s.session_gen.max(api::current_session_gen());
                 s.account = format!("uid {uid}");
-                s.my_uid = uid;
+                s.my_uid = uid.clone();
                 s.logged_in = true;
                 cx.emit(AppEvent::LoggedInChanged(true));
                 cx.notify();
                 true
+            });
+            let uid_sync = uid.clone();
+            spawn_bg(async move {
+                api::sync_current_profile_metadata(&uid_sync, "", "");
             });
             if !accepted {
                 return;
@@ -273,9 +277,17 @@ pub fn logout_now(store: Entity<AppStore>, cx: &mut App) {
         s.logout_wipe
     });
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let res = spawn_bg(async move { api::logout(wipe).await })
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+        let res = spawn_bg(async move {
+            let r = api::logout(wipe).await;
+            if r.is_ok() {
+                api::clear_current_profile_metadata();
+            }
+            r
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        crate::system::tray::set_account_label("");
+        crate::system::notification::set_account_label("");
         match res {
             Ok(()) => {
                 cx.update(|cx| {
@@ -635,17 +647,27 @@ fn handle_qr_done(store: &Entity<AppStore>, payload: Value, cx: &mut App) {
         s.saved_packs = saved_packs;
         s.sticker_recent = sticker_recent;
         s.account = format!("uid {uid}");
-        s.my_uid = uid;
+        s.my_uid = uid.clone();
         s.logged_in = true;
         s.qr_image = None;
         s.qr_msg.clear();
         s.qr_err = false;
         s.qr_busy = false;
         s.me = api::MeProfile {
-            name: qr_name,
-            avatar: qr_avatar,
+            name: qr_name.clone(),
+            avatar: qr_avatar.clone(),
             ..Default::default()
         };
+        let label_for_shell = if !qr_name.trim().is_empty() {
+            qr_name.clone()
+        } else {
+            uid.clone()
+        };
+        crate::system::tray::set_account_label(&label_for_shell);
+        crate::system::notification::set_account_label(&label_for_shell);
+        spawn_bg(async move {
+            api::sync_current_profile_metadata(&uid, &qr_name, &qr_avatar);
+        });
         s.rail_tab = 0;
         s.side_tab = 0;
         s.contacts_tab = 0;

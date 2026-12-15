@@ -1167,6 +1167,7 @@ mod tests {
             size_bytes: photo_bytes.len() as u64,
             downloaded_at: 1700000100000,
             last_accessed_at: 1700000100000,
+            sha256: String::new(),
         });
 
         let rt = tokio::runtime::Runtime::new().unwrap();

@@ -218,16 +218,25 @@ pub fn start_download_update(store: Entity<AppStore>, cx: &mut App) {
             Err(e) => Err(format!("Tác vụ tải cập nhật bị gián đoạn: {e}")),
         };
         cx.update(|cx| {
-            store.update(cx, |s, cx| {
+            let auto_apply = store.update(cx, |s, cx| {
                 let lang = s.lang();
+                let mut should_auto = false;
                 match result {
                     Ok(staged_path) => {
                         let ver = release.version.clone();
+                        let in_call = s.call_state.is_some() || s.group_call.is_some();
+                        should_auto = s.shell_settings.auto_restart_after_update && !in_call;
                         s.update_state.phase = UpdatePhase::ReadyToRestart {
                             release,
                             staged_path,
                         };
-                        let msg = if lang.is_en() {
+                        let msg = if should_auto {
+                            if lang.is_en() {
+                                format!("v{ver} verified — restarting and reopening Zalo Rust…")
+                            } else {
+                                format!("Đã tải xong v{ver} — đang tự động cập nhật và mở lại ứng dụng…")
+                            }
+                        } else if lang.is_en() {
                             format!("Zalo Rust v{ver} is ready — restart to apply")
                         } else {
                             format!("Đã tải xong v{ver} — bấm Khởi động lại để cập nhật")
@@ -248,7 +257,30 @@ pub fn start_download_update(store: Entity<AppStore>, cx: &mut App) {
                     }
                 }
                 cx.notify();
+                should_auto
             });
+
+            if auto_apply {
+                let st_auto = store.clone();
+                cx.spawn(async move |cx: &mut AsyncApp| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(600))
+                        .await;
+                    cx.update(|cx| {
+                        let can_go = {
+                            let s = st_auto.read(cx);
+                            s.shell_settings.auto_restart_after_update
+                                && s.call_state.is_none()
+                                && s.group_call.is_none()
+                                && matches!(s.update_state.phase, UpdatePhase::ReadyToRestart { .. })
+                        };
+                        if can_go {
+                            apply_staged_update_and_restart(st_auto, cx);
+                        }
+                    });
+                })
+                .detach();
+            }
         });
     })
     .detach();

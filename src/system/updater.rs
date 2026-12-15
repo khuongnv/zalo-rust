@@ -376,7 +376,9 @@ pub fn cleanup_stale_update_files() {
 }
 
 fn updates_cache_dir() -> PathBuf {
-    window_state::shell_data_dir().join("updates")
+    zalo_app::base_data_dir()
+        .unwrap_or_else(|_| window_state::shell_data_dir())
+        .join("updates")
 }
 
 fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -1051,11 +1053,43 @@ fn apply_binary_swap_and_relaunch(target: &Path, staged_path: &Path) -> Result<(
 
     let _ = fs::remove_file(staged_path);
 
-    std::process::Command::new(target)
-        .spawn()
-        .map_err(|e| format!("Đã cập nhật xong nhưng không thể tự mở lại ứng dụng: {e}"))?;
+    let relaunch_args = build_relaunch_args(
+        std::process::id(),
+        zalo_app::profiles::active_profile_id(),
+    );
+    spawn_relaunch_process(target, &relaunch_args)?;
 
     Ok(())
+}
+
+/// Tạo tham số khởi động lại giữ nguyên hồ sơ (`--profile`) và chờ tiến trình cũ (`--wait-pid`).
+pub fn build_relaunch_args(old_pid: u32, profile_id: &str) -> Vec<String> {
+    let mut args = vec!["--wait-pid".to_string(), old_pid.to_string()];
+    let clean = profile_id.trim();
+    if !clean.is_empty() && clean != zalo_app::profiles::DEFAULT_PROFILE_ID {
+        args.push("--profile".to_string());
+        args.push(clean.to_string());
+    }
+    args
+}
+
+fn spawn_relaunch_process(target: &Path, args: &[String]) -> Result<(), String> {
+    crate::system::single_instance::release_current_guard();
+    let mut cmd = std::process::Command::new(target);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Đã cập nhật xong nhưng không thể tự mở lại ứng dụng: {e}"))
 }
 
 /// Lệnh PowerShell giải nén an toàn qua biến môi trường (tránh lỗi `-Command` nối chuỗi
@@ -1238,10 +1272,14 @@ fn apply_macos_bundle_swap_and_relaunch(
     let _ = fs::remove_dir_all(&extract_dir);
     let _ = fs::remove_file(staged_path);
 
-    std::process::Command::new("open")
-        .arg("-n")
-        .arg(bundle_path)
-        .spawn()
+    crate::system::single_instance::release_current_guard();
+    let relaunch_args = build_relaunch_args(
+        std::process::id(),
+        zalo_app::profiles::active_profile_id(),
+    );
+    let mut cmd = std::process::Command::new("open");
+    cmd.arg("-n").arg(bundle_path).arg("--args").args(&relaunch_args);
+    cmd.spawn()
         .map_err(|e| format!("Đã cập nhật xong nhưng không thể mở lại ZaloRust.app: {e}"))?;
 
     Ok(())
@@ -1264,6 +1302,18 @@ mod tests {
     use super::*;
     use ring::rand::SystemRandom;
     use ring::signature::{Ed25519KeyPair, KeyPair as _};
+
+    #[test]
+    fn build_relaunch_args_preserves_non_default_profile_and_wait_pid() {
+        assert_eq!(
+            build_relaunch_args(4242, "default"),
+            vec!["--wait-pid", "4242"]
+        );
+        assert_eq!(
+            build_relaunch_args(4242, "work"),
+            vec!["--wait-pid", "4242", "--profile", "work"]
+        );
+    }
 
     #[test]
     fn semver_comparison_handles_v_prefix_and_prerelease() {

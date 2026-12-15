@@ -575,6 +575,60 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
         );
     }
 
+    let st_accounts = store.clone();
+    let accounts_open = store.read(cx).accounts_modal_open;
+    let accounts_tooltip: SharedString = t(lang, "Đa tài khoản / Hồ sơ", "Multi-Account Profiles").into();
+    let btn_accounts = div()
+        .id("rail-btn-accounts")
+        .relative()
+        .size(px(42.0))
+        .rounded(px(11.0))
+        .bg(if accounts_open {
+            pal.accent_soft
+        } else if pal.is_dark {
+            hexa(0x0b7cff, 0.09)
+        } else {
+            hexa(0xffffff, 0.14)
+        })
+        .border_1()
+        .border_color(if accounts_open {
+            hexa(0x3f9bff, 0.42)
+        } else if pal.is_dark {
+            hexa(0x0b7cff, 0.18)
+        } else {
+            hexa(0xffffff, 0.24)
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(if pal.is_dark {
+                hexa(0x0b7cff, 0.22)
+            } else {
+                hexa(0xffffff, 0.22)
+            })
+        })
+        .tooltip(move |window, cx| Tooltip::new(accounts_tooltip.clone()).build(window, cx))
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            st_accounts.update(cx, |s, cx| {
+                s.close_popovers();
+                s.accounts_modal_open = true;
+                cx.notify();
+            });
+        })
+        .child(icon(
+            IconKind::Users,
+            18.5,
+            if pal.is_dark {
+                pal.accent_fg
+            } else {
+                hex(0xffffff)
+            },
+        ));
+
     let _ = rail_tab_label(current_tab, lang);
 
     div()
@@ -596,6 +650,7 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
         .child(tab_notifs)
         .child(tab_trash)
         .child(div().flex_1())
+        .child(btn_accounts)
         .child(btn_settings)
         .into_any_element()
 }
