@@ -53,9 +53,58 @@ pub fn store_current_guard(guard: InstanceGuard) {
     }
 }
 
+/// Lệnh điều khiển gửi tới tiến trình Zalo Rust của một hồ sơ qua kênh single-instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InstanceCommand {
+    Show,
+    Hide,
+    Relog,
+    Quit,
+}
+
+impl InstanceCommand {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Show => "SHOW",
+            Self::Hide => "HIDE",
+            Self::Relog => "RELOG",
+            Self::Quit => "QUIT",
+        }
+    }
+}
+
+pub fn parse_instance_command(raw: &str) -> Option<InstanceCommand> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "" | "SHOW" => Some(InstanceCommand::Show),
+        "HIDE" => Some(InstanceCommand::Hide),
+        "RELOG" => Some(InstanceCommand::Relog),
+        "QUIT" => Some(InstanceCommand::Quit),
+        _ => None,
+    }
+}
+
+fn dispatch_instance_command(cmd: InstanceCommand) {
+    match cmd {
+        InstanceCommand::Show => super::tray::request_show_main(),
+        InstanceCommand::Hide => super::tray::request_hide_main(),
+        InstanceCommand::Relog => super::tray::request_relog_profile(),
+        InstanceCommand::Quit => super::tray::request_quit_app(),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_cmd_path_for(profile_id: &str) -> Option<std::path::PathBuf> {
+    let base = zalo_app::base_data_dir().ok()?;
+    Some(zalo_app::profiles::profile_data_dir(&base, profile_id).join(".profile-cmd"))
+}
+
 /// Chủ động nhả khoá single-instance (Mutex/Event hoặc Unix socket) trước khi thoát
 /// hoặc khi chuẩn bị bàn giao cho tiến trình mới sau cập nhật.
 pub fn release_current_guard() {
+    #[cfg(target_os = "windows")]
+    if let Some(p) = windows_cmd_path_for(zalo_app::profiles::active_profile_id()) {
+        let _ = std::fs::remove_file(p);
+    }
     if let Some(lock) = ACTIVE_GUARD.get() {
         if let Ok(mut g) = lock.lock() {
             let _ = g.take();
@@ -200,6 +249,63 @@ fn windows_names_for(profile_id: &str) -> (String, String) {
     }
 }
 
+/// Gửi lệnh điều khiển tới tiến trình hồ sơ đang chạy (`Ok(true)` nếu đã gửi thành công, `Ok(false)` nếu hồ sơ chưa chạy).
+pub fn send_profile_command(profile_id: &str, cmd: InstanceCommand) -> Result<bool, String> {
+    let clean = zalo_app::profiles::sanitize_profile_id(profile_id)
+        .unwrap_or_else(|| zalo_app::profiles::DEFAULT_PROFILE_ID.to_string());
+    if clean == zalo_app::profiles::active_profile_id() {
+        dispatch_instance_command(cmd);
+        return Ok(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        use std::time::Duration;
+        let sock_path = unix_socket_path_for(&clean);
+        let Ok(mut stream) = UnixStream::connect(&sock_path) else {
+            return Ok(false);
+        };
+        let _ = stream.set_write_timeout(Some(Duration::from_millis(400)));
+        stream
+            .write_all(format!("{}\n", cmd.as_str()).as_bytes())
+            .map_err(|e| format!("gửi lệnh tới hồ sơ {clean}: {e}"))?;
+        let _ = stream.flush();
+        Ok(true)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent};
+        let (_, event_s) = windows_names_for(&clean);
+        let event_w: Vec<u16> = event_s.encode_utf16().chain(std::iter::once(0)).collect();
+        let ev = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, event_w.as_ptr()) };
+        if ev.is_null() {
+            return Ok(false);
+        }
+        if let Some(cmd_path) = windows_cmd_path_for(&clean) {
+            if let Some(parent) = cmd_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if cmd == InstanceCommand::Show {
+                let _ = std::fs::remove_file(&cmd_path);
+            } else {
+                let _ = std::fs::write(&cmd_path, cmd.as_str());
+            }
+        }
+        unsafe {
+            let _ = SetEvent(ev);
+            let _ = CloseHandle(ev);
+        }
+        Ok(true)
+    }
+    #[cfg(not(any(unix, target_os = "windows")))]
+    {
+        let _ = (clean, cmd);
+        Ok(false)
+    }
+}
+
 /// Kiểm tra một hồ sơ có đang chạy trong tiến trình khác hay không (không đánh thức cửa sổ đó).
 pub fn is_profile_running(profile_id: &str) -> bool {
     let clean = zalo_app::profiles::sanitize_profile_id(profile_id)
@@ -287,8 +393,8 @@ fn acquire_unix() -> Option<InstanceGuard> {
                 if cmd.eq_ignore_ascii_case("PING") {
                     continue;
                 }
-                if cmd.is_empty() || cmd.eq_ignore_ascii_case("SHOW") {
-                    super::tray::request_show_main();
+                if let Some(parsed) = parse_instance_command(cmd) {
+                    dispatch_instance_command(parsed);
                 }
             }
         })
@@ -346,12 +452,25 @@ fn acquire_windows() -> Option<InstanceGuard> {
     let event = unsafe { CreateEventW(ptr::null(), 0, 0, event_name.as_ptr()) };
     if !event.is_null() {
         let ev_raw = event as usize;
+        let cmd_path_opt = windows_cmd_path_for(zalo_app::profiles::active_profile_id());
+        if let Some(ref p) = cmd_path_opt {
+            let _ = std::fs::remove_file(p);
+        }
         let _ = std::thread::Builder::new()
             .name("zalo-rust-single-instance".into())
             .spawn(move || loop {
                 let r = unsafe { WaitForSingleObject(ev_raw as _, INFINITE) };
                 if r == WAIT_OBJECT_0 {
-                    super::tray::request_show_main();
+                    let cmd = cmd_path_opt
+                        .as_ref()
+                        .and_then(|p| {
+                            let s = std::fs::read_to_string(p).ok();
+                            let _ = std::fs::remove_file(p);
+                            s
+                        })
+                        .and_then(|raw| parse_instance_command(&raw))
+                        .unwrap_or(InstanceCommand::Show);
+                    dispatch_instance_command(cmd);
                 } else {
                     break;
                 }
@@ -386,6 +505,16 @@ mod tests {
         {
             assert_ne!(unix_socket_path_for("default"), unix_socket_path_for("work"));
         }
+    }
+
+    #[test]
+    fn parse_instance_command_recognizes_show_hide_relog_quit() {
+        assert_eq!(parse_instance_command(""), Some(InstanceCommand::Show));
+        assert_eq!(parse_instance_command("SHOW"), Some(InstanceCommand::Show));
+        assert_eq!(parse_instance_command("hide\n"), Some(InstanceCommand::Hide));
+        assert_eq!(parse_instance_command("relog"), Some(InstanceCommand::Relog));
+        assert_eq!(parse_instance_command("QUIT"), Some(InstanceCommand::Quit));
+        assert_eq!(parse_instance_command("PING"), None);
     }
 
     #[test]

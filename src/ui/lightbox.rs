@@ -35,7 +35,7 @@ use crate::i18n::t;
 use crate::ui::icons::{IconKind, icon};
 use crate::ui::media as m;
 use crate::ui::reaction as rx_ui;
-use crate::ui::theme::{hex, hexa, palette};
+use crate::ui::theme::{hex, hexa, palette, ui_px};
 
 const ZOOM_MIN: f64 = 0.5;
 const ZOOM_MAX: f64 = 3.0;
@@ -558,7 +558,7 @@ fn lb_tool_btn(
     if let Some(lbl) = label {
         btn = btn.child(
             div()
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(hex(0xffffff))
                 .child(lbl.to_string()),
@@ -685,7 +685,7 @@ impl Render for LightboxView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(hex(0xffffff))
                     .cursor_pointer()
@@ -834,7 +834,7 @@ impl Render for LightboxView {
                     .gap(px(10.0))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(ui_px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hex(0xeef3fb))
                             .child(counter_text),
@@ -846,7 +846,7 @@ impl Render for LightboxView {
                                 .py(px(2.0))
                                 .rounded_full()
                                 .bg(hexa(0xffffff, 0.12))
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(hex(0xbcc7d9))
                                 .child(format!("{rot}°")),
                         )
@@ -945,7 +945,7 @@ impl Render for LightboxView {
                         .child(icon(IconKind::Video, 36.0, pal.accent_fg))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .text_color(hex(0xbcc7d9))
                                 .child(if snap.loading {
                                     t(lang, "Đang tải video…", "Loading video…")
@@ -967,7 +967,7 @@ impl Render for LightboxView {
                         .bg(hexa(0x080c14, 0.86))
                         .border_1()
                         .border_color(hexa(0xf05d67, 0.45))
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .text_color(hex(0xffb8be))
                         .child(err.clone()),
                 );
@@ -981,7 +981,7 @@ impl Render for LightboxView {
                         .bg(hexa(0x080c14, 0.78))
                         .border_1()
                         .border_color(hexa(0xffffff, 0.16))
-                        .text_size(px(12.0))
+                        .text_size(ui_px(12.0))
                         .text_color(hex(0xeef3fb))
                         .child(t(lang, "Đang tải & giải mã video…", "Buffering video…")),
                 );
@@ -1130,7 +1130,7 @@ impl Render for LightboxView {
                         .py(px(4.0))
                         .rounded(px(7.0))
                         .bg(hexa(0xffffff, 0.08))
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(hex(0xdbe6f6))
                         .cursor_pointer()
@@ -1151,7 +1151,7 @@ impl Render for LightboxView {
                         .py(px(4.0))
                         .rounded(px(7.0))
                         .bg(hexa(0xffffff, 0.08))
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(hex(0xdbe6f6))
                         .cursor_pointer()
@@ -1168,7 +1168,7 @@ impl Render for LightboxView {
                 .child(seek_segments)
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(hex(0xcbd5e1))
                         .whitespace_nowrap()
@@ -1370,7 +1370,7 @@ impl Render for LightboxView {
                                 .bg(hexa(0x0b1019, 0.78))
                                 .border_1()
                                 .border_color(hexa(0xffffff, 0.14))
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(hex(0xdce6f5))
                                 .child(t(lang, "Đang tải bản gốc HD…", "Loading HD original…")),
                         )
@@ -1392,7 +1392,7 @@ impl Render for LightboxView {
                     .child(icon(IconKind::Image, 30.0, hex(0x8a97ad)))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .text_color(hex(0x8a97ad))
                             .child(t(lang, "Đang tải ảnh…", "Loading photo…")),
                     )
@@ -1818,7 +1818,7 @@ impl Render for LightboxView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(hex(0xdbe4f5))
                         .cursor_pointer()
@@ -1954,7 +1954,7 @@ impl Render for LightboxView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(hex(0xdbe4f5))
                         .cursor_pointer()

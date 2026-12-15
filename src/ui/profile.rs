@@ -21,7 +21,7 @@ use crate::app::{AppStore, call_actions, social_actions, spawn_bg};
 use crate::i18n::t;
 use crate::ui::common::{action_btn, modal_backdrop, modal_header, render_avatar};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hexa, palette};
+use crate::ui::theme::{Palette, hexa, palette, ui_px};
 
 #[allow(unused_imports)]
 pub use crate::app::types::photo_is_video;
@@ -527,13 +527,13 @@ fn info_row(label: &'static str, value: String, pal: Palette) -> AnyElement {
         .border_color(pal.border)
         .child(
             div()
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .text_color(pal.muted)
                 .child(label),
         )
         .child(
             div()
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.text)
                 .truncate()
@@ -567,7 +567,7 @@ fn gender_chip(
         .items_center()
         .justify_center()
         .gap(px(6.0))
-        .text_size(px(13.0))
+        .text_size(ui_px(13.0))
         .font_weight(if selected {
             FontWeight::SEMIBOLD
         } else {
@@ -731,7 +731,7 @@ impl Render for ProfileModalView {
                                     .gap(px(6.0))
                                     .child(
                                         div()
-                                            .text_size(px(16.0))
+                                            .text_size(ui_px(16.0))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(pal.text)
                                             .truncate()
@@ -739,7 +739,7 @@ impl Render for ProfileModalView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .text_color(pal.green)
                                             .child(t(lang, "Đang hoạt động", "Online")),
                                     )
@@ -764,7 +764,7 @@ impl Render for ProfileModalView {
                                             .child(icon(IconKind::Camera, 13.0, pal.accent_fg))
                                             .child(
                                                 div()
-                                                    .text_size(px(12.0))
+                                                    .text_size(ui_px(12.0))
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(pal.accent_fg)
                                                     .child(t(
@@ -810,7 +810,7 @@ impl Render for ProfileModalView {
                                     .child(icon(IconKind::Edit, 14.0, pal.accent_fg))
                                     .child(
                                         div()
-                                            .text_size(px(13.0))
+                                            .text_size(ui_px(13.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal.text)
                                             .child(t(
@@ -828,7 +828,7 @@ impl Render for ProfileModalView {
                                     .gap(px(5.0))
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .text_color(pal.muted)
                                             .child(t(lang, "Tên hiển thị", "Display name")),
                                     )
@@ -842,7 +842,7 @@ impl Render for ProfileModalView {
                                     .gap(px(5.0))
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .text_color(pal.muted)
                                             .child(t(lang, "Giới tính", "Gender")),
                                     )
@@ -886,7 +886,7 @@ impl Render for ProfileModalView {
                                     .gap(px(5.0))
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .text_color(pal.muted)
                                             .child(t(
                                                 lang,
@@ -926,7 +926,7 @@ impl Render for ProfileModalView {
                                             .rounded(px(9.0))
                                             .bg(pal.accent)
                                             .text_color(pal.accent_ink)
-                                            .text_size(px(13.0))
+                                            .text_size(ui_px(13.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .cursor_pointer()
                                             .hover(move |s| s.bg(pal.accent2))
@@ -944,7 +944,7 @@ impl Render for ProfileModalView {
                             .gap(px(8.0))
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.muted)
                                     .child(t(lang, "Tài khoản & dữ liệu", "Account & data")),
@@ -969,7 +969,7 @@ impl Render for ProfileModalView {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .text_size(px(12.5))
+                                            .text_size(ui_px(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(fg)
                                             .cursor_pointer()
@@ -1003,7 +1003,7 @@ impl Render for ProfileModalView {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .text_size(px(12.5))
+                                            .text_size(ui_px(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(fg)
                                             .cursor_pointer()
@@ -1031,7 +1031,7 @@ impl Render for ProfileModalView {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .text_size(px(12.5))
+                                            .text_size(ui_px(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(pal.text)
                                             .cursor_pointer()
@@ -1059,7 +1059,7 @@ impl Render for ProfileModalView {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.0))
-                                            .text_size(px(12.5))
+                                            .text_size(ui_px(12.5))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(pal.danger)
                                             .cursor_pointer()

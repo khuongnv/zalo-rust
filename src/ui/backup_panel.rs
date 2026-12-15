@@ -20,7 +20,7 @@ use crate::i18n::{Lang, t};
 use crate::system::window_state;
 use crate::ui::common::{fmt_size, fmt_time, modal_backdrop};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa};
+use crate::ui::theme::{Palette, hex, hexa, ui_px};
 
 const VIEWER_IMG_CACHE_CAP: usize = 32;
 
@@ -707,7 +707,7 @@ impl BackupPanelState {
                             .child(icon(IconKind::Shield, 14.0, pal.green))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .child(t(
@@ -731,7 +731,7 @@ impl BackupPanelState {
                                     .bg(pal.surface)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.text)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(pal.surface3))
@@ -770,7 +770,7 @@ impl BackupPanelState {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .text_color(pal.muted)
                     .truncate()
                     .child(format!(
@@ -798,7 +798,7 @@ impl BackupPanelState {
                     .child(checkbox_small(include_files, pal))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(t(
                                 lang,
@@ -827,7 +827,7 @@ impl BackupPanelState {
                     .child(checkbox_small(prefetch, pal))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(if missing_cnt > 0 {
                                 if lang.is_en() {
@@ -878,7 +878,7 @@ impl BackupPanelState {
                             .child(icon(IconKind::Lock, 14.0, accent_fg))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .child(t(lang, "Sao lưu thủ công ngay", "Manual Encrypted Backup")),
@@ -887,7 +887,7 @@ impl BackupPanelState {
                     .when(!logged_in, |el| {
                         el.child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.danger)
                                 .child(t(lang, "Cần đăng nhập", "Sign in required")),
                         )
@@ -911,7 +911,7 @@ impl BackupPanelState {
                     .child(checkbox_small(only_sel, pal))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(if lang.is_en() {
                                 format!("Only backup {sel_count} conversations checked in Storage tab")
@@ -939,7 +939,7 @@ impl BackupPanelState {
                     .child(checkbox_small(use_saved, pal))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(t(
                                 lang,
@@ -982,7 +982,7 @@ impl BackupPanelState {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text)
                             .child(job.phase.clone())
                             .child(format!(
@@ -1014,7 +1014,7 @@ impl BackupPanelState {
                                     .bg(pal.surface2)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.danger)
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1037,7 +1037,7 @@ impl BackupPanelState {
                     .child(
                         div()
                             .flex_1()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .text_color(pal.muted)
                             .child(t(
                                 lang,
@@ -1052,7 +1052,7 @@ impl BackupPanelState {
                             .py(px(6.5))
                             .rounded(px(8.0))
                             .bg(if can_start { pal.accent } else { pal.surface3 })
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if can_start { pal.accent_ink } else { pal.faint })
                             .when(can_start, |el| {
@@ -1089,7 +1089,7 @@ impl BackupPanelState {
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text)
                             .truncate()
                             .child(job.last_report_summary.clone()),
@@ -1108,7 +1108,7 @@ impl BackupPanelState {
                                     .bg(pal.surface)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.text)
                                     .cursor_pointer()
                                     .on_click(move |_, _, cx| {
@@ -1126,7 +1126,7 @@ impl BackupPanelState {
                                     .bg(accent_bg)
                                     .border_1()
                                     .border_color(accent_bd)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(accent_fg)
                                     .cursor_pointer()
@@ -1169,7 +1169,7 @@ impl BackupPanelState {
                             .child(icon(IconKind::Clock, 14.0, accent_fg))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .child(t(lang, "Lịch sao lưu tự động hằng ngày", "Daily Automatic Backup")),
@@ -1188,7 +1188,7 @@ impl BackupPanelState {
                             })
                             .border_1()
                             .border_color(if daily_enabled { pal.green } else { pal.border })
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if daily_enabled { pal.green } else { pal.muted })
                             .cursor_pointer()
@@ -1216,7 +1216,7 @@ impl BackupPanelState {
                             .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(pal.text2)
                                     .child(t(lang, "Giờ chạy (24h):", "Run at (24h):")),
                             )
@@ -1239,7 +1239,7 @@ impl BackupPanelState {
                             .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(pal.text2)
                                     .child(t(lang, "Giữ bản ngày gần nhất:", "Keep daily copies:")),
                             )
@@ -1269,7 +1269,7 @@ impl BackupPanelState {
                                 div()
                                     .min_w(px(26.0))
                                     .text_center()
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .child(format!("{keep_last}")),
@@ -1306,7 +1306,7 @@ impl BackupPanelState {
                             .bg(accent_bg)
                             .border_1()
                             .border_color(accent_bd)
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(accent_fg)
                             .cursor_pointer()
@@ -1342,7 +1342,7 @@ impl BackupPanelState {
                             .bg(pal.surface)
                             .border_1()
                             .border_color(pal.border)
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.text)
                             .cursor_pointer()
@@ -1363,7 +1363,7 @@ impl BackupPanelState {
                                 .bg(pal.surface)
                                 .border_1()
                                 .border_color(pal.border)
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.danger)
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -1380,7 +1380,7 @@ impl BackupPanelState {
                     .items_center()
                     .justify_between()
                     .gap(px(8.0))
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .child(
                         div()
                             .text_color(if has_sched_key { pal.green } else { pal.muted })
@@ -1410,7 +1410,7 @@ impl BackupPanelState {
                 };
                 el.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(pal.text2)
                         .child(format!(
                             "{}: {d_txt}",
@@ -1472,7 +1472,7 @@ impl BackupPanelState {
                         .child(icon(IconKind::Unlock, 15.0, accent_fg))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(t(
@@ -1507,7 +1507,7 @@ impl BackupPanelState {
                                 .bg(pal.surface)
                                 .border_1()
                                 .border_color(pal.border)
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(pal.text)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(pal.surface3))
@@ -1541,7 +1541,7 @@ impl BackupPanelState {
                                 .py(px(6.5))
                                 .rounded(px(8.0))
                                 .bg(pal.accent)
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.accent_ink)
                                 .cursor_pointer()
@@ -1567,7 +1567,7 @@ impl BackupPanelState {
                                     .bg(accent_bg)
                                     .border_1()
                                     .border_color(accent_bd)
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(accent_fg)
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1587,7 +1587,7 @@ impl BackupPanelState {
                         .bg(hexa(0xf05d67, 0.14))
                         .border_1()
                         .border_color(hexa(0xf05d67, 0.35))
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.danger)
                         .child(err),
                 );
@@ -1595,7 +1595,7 @@ impl BackupPanelState {
 
             card = card.child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -1659,7 +1659,7 @@ impl BackupPanelState {
                                 div()
                                     .flex_1()
                                     .min_w(px(0.0))
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .font_weight(if active {
                                         FontWeight::SEMIBOLD
                                     } else {
@@ -1671,7 +1671,7 @@ impl BackupPanelState {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.0))
+                                    .text_size(ui_px(10.0))
                                     .text_color(pal.muted)
                                     .child(format!("{}", conv.msg_count)),
                             ),
@@ -1679,7 +1679,7 @@ impl BackupPanelState {
                     .when(!conv.last_text.trim().is_empty(), |el| {
                         el.child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(ui_px(10.5))
                                 .text_color(pal.muted)
                                 .truncate()
                                 .child(conv.last_text.clone()),
@@ -1713,7 +1713,7 @@ impl BackupPanelState {
                             .bg(pal.surface2)
                             .border_1()
                             .border_color(pal.border)
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .text_color(pal.text2)
                             .cursor_pointer()
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1731,7 +1731,7 @@ impl BackupPanelState {
                 div()
                     .py(px(30.0))
                     .text_center()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .child(if viewer.loading_msgs {
                         t(lang, "Đang tải tin nhắn…", "Loading messages…")
@@ -1771,7 +1771,7 @@ impl BackupPanelState {
                             .gap(px(8.0))
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(ui_px(10.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text2)
                                     .child(if msg.sender.trim().is_empty() {
@@ -1780,20 +1780,20 @@ impl BackupPanelState {
                                         msg.sender.clone()
                                     }),
                             )
-                            .child(div().text_size(px(10.0)).text_color(pal.muted).child(ts_label)),
+                            .child(div().text_size(ui_px(10.0)).text_color(pal.muted).child(ts_label)),
                     );
 
                 if !msg.text.trim().is_empty() {
                     bubble = bubble.child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .text_color(pal.text)
                             .child(msg.text.clone()),
                     );
                 } else if media_entry.is_none() && !msg.msg_type.is_empty() {
                     bubble = bubble.child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.muted)
                             .child(format!("[{}]", msg.msg_type)),
                     );
@@ -1839,7 +1839,7 @@ impl BackupPanelState {
                                     .py(px(6.0))
                                     .rounded(px(6.0))
                                     .bg(pal.surface)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.muted)
                                     .child(format!("🖼 {fname}…")),
                             );
@@ -1860,7 +1860,7 @@ impl BackupPanelState {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .text_color(accent_fg)
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1912,7 +1912,7 @@ impl BackupPanelState {
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text)
                             .truncate()
@@ -1938,7 +1938,7 @@ impl BackupPanelState {
                                     .bg(pal.surface)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.text2)
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1956,7 +1956,7 @@ impl BackupPanelState {
                                     .bg(pal.surface)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.danger)
                                     .cursor_pointer()
                                     .on_click(cx.listener(|this, _, _, cx| {
@@ -2012,7 +2012,7 @@ impl BackupPanelState {
                                             .bg(accent_bg)
                                             .border_1()
                                             .border_color(accent_bd)
-                                            .text_size(px(11.0))
+                                            .text_size(ui_px(11.0))
                                             .text_color(accent_fg)
                                             .cursor_pointer()
                                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2044,7 +2044,7 @@ impl BackupPanelState {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().text_size(px(12.0)).text_color(pal.text).child(title))
+                        .child(div().text_size(ui_px(12.0)).text_color(pal.text).child(title))
                         .child(
                             div()
                                 .id("bk-vw-close-prev")

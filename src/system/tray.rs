@@ -75,6 +75,33 @@ pub fn request_show_main() {
     }
 }
 
+pub fn request_hide_main() {
+    if let Some(tx) = EVENT_TX.get() {
+        let _ = tx.send((
+            "system-event".to_string(),
+            serde_json::json!({ "action": "hide-main" }),
+        ));
+    }
+}
+
+pub fn request_relog_profile() {
+    if let Some(tx) = EVENT_TX.get() {
+        let _ = tx.send((
+            "system-event".to_string(),
+            serde_json::json!({ "action": "relog-profile" }),
+        ));
+    }
+}
+
+pub fn request_quit_app() {
+    if let Some(tx) = EVENT_TX.get() {
+        let _ = tx.send((
+            "system-event".to_string(),
+            serde_json::json!({ "action": "quit" }),
+        ));
+    }
+}
+
 pub fn request_open_thread(thread_id: String) {
     if let Some(tx) = EVENT_TX.get() {
         let _ = tx.send((

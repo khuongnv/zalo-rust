@@ -33,7 +33,7 @@ use crate::app::{
 use crate::i18n::{Lang, t};
 use crate::ui::common::{fmt_dur, now_ms, render_avatar};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, palette, ui_px};
 
 // ---------------------------------------------------------------------------
 // Toán học bố cục & nhãn thanh điều khiển cuộc gọi
@@ -1107,7 +1107,7 @@ impl ActiveCallWindowView {
                     } else {
                         hexa(0xffffff, 0.14)
                     })
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(hex(0xeef5ff))
                     .cursor_pointer()
@@ -1167,7 +1167,7 @@ impl ActiveCallWindowView {
                     .min_w_0()
                     .child(
                         div()
-                            .text_size(px(14.0))
+                            .text_size(ui_px(14.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(hex(0xf4f8ff))
                             .truncate()
@@ -1197,7 +1197,7 @@ impl ActiveCallWindowView {
                             })
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if is_live {
                                         hex(0x86efac)
@@ -1313,14 +1313,14 @@ impl ActiveCallWindowView {
                 )
                 .child(
                     div()
-                        .text_size(px(20.0))
+                        .text_size(ui_px(20.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(hex(0xffffff))
                         .child(call.name.clone()),
                 )
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(ui_px(13.5))
                         .text_color(hex(0x9ec5fe))
                         .child(sub),
                 );
@@ -1393,7 +1393,7 @@ impl ActiveCallWindowView {
                                 .py(px(2.0))
                                 .rounded(px(6.0))
                                 .bg(hexa(0x050912, 0.76))
-                                .text_size(px(10.5))
+                                .text_size(ui_px(10.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xf8fafc))
                                 .child(t(lang, "Bạn", "You")),
@@ -1455,14 +1455,14 @@ impl ActiveCallWindowView {
                 .gap(px(8.0))
                 .child(
                     div()
-                        .text_size(px(18.0))
+                        .text_size(ui_px(18.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(hex(0xffffff))
                         .child(g.name.clone()),
                 )
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .text_color(hex(0x9ec5fe))
                         .child(t(
                             lang,
@@ -1681,7 +1681,7 @@ impl ActiveCallWindowView {
                         .when_some(calling_sub, |el, txt| {
                             el.child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(hex(0x93c5fd))
                                     .child(txt),
                             )
@@ -1717,7 +1717,7 @@ impl ActiveCallWindowView {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(hex(0xf8fafc))
                             .child(label),
@@ -1805,7 +1805,7 @@ impl ActiveCallWindowView {
                             .flex_col()
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(hex(0xf1f5f9))
                                     .truncate()
@@ -1813,7 +1813,7 @@ impl ActiveCallWindowView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(ui_px(10.5))
                                     .text_color(hex(0x94a3b8))
                                     .truncate()
                                     .child(st_txt),
@@ -1835,7 +1835,7 @@ impl ActiveCallWindowView {
             list = list.child(
                 div()
                     .pt(px(12.0))
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(hex(0x94a3b8))
                     .child(t(
                         lang,
@@ -1853,7 +1853,7 @@ impl ActiveCallWindowView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(hex(0x93c5fd))
                             .child(format!(
@@ -1871,7 +1871,7 @@ impl ActiveCallWindowView {
                                 .rounded(px(6.0))
                                 .bg(hex(0x16a34a))
                                 .hover(|s| s.bg(hex(0x22c55e)))
-                                .text_size(px(10.5))
+                                .text_size(ui_px(10.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .cursor_pointer()
@@ -1930,7 +1930,7 @@ impl ActiveCallWindowView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(hex(0xe2e8f0))
                                 .child(cand.name.clone()),
                         )
@@ -1944,7 +1944,7 @@ impl ActiveCallWindowView {
                                 .rounded(px(6.0))
                                 .bg(hex(0x0b7cff))
                                 .hover(|s| s.bg(hex(0x3f9bff)))
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .cursor_pointer()
@@ -1983,7 +1983,7 @@ impl ActiveCallWindowView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(ui_px(13.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(hex(0xf8fafc))
                             .child(format!(
@@ -2003,7 +2003,7 @@ impl ActiveCallWindowView {
                             .rounded(px(7.0))
                             .bg(hexa(0x0b7cff, 0.25))
                             .hover(|s| s.bg(hexa(0x0b7cff, 0.40)))
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hex(0x93c5fd))
                             .cursor_pointer()
@@ -2039,7 +2039,7 @@ impl ActiveCallWindowView {
                 div()
                     .py(px(16.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(hex(0x94a3b8))
                     .child(t(lang, "Đang tải danh sách thiết bị…", "Loading devices…")),
             );
@@ -2094,7 +2094,7 @@ impl ActiveCallWindowView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(hex(0xf1f5f9))
                                 .child(label.clone()),
                         )
@@ -2155,7 +2155,7 @@ impl ActiveCallWindowView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(hex(0xf1f5f9))
                                 .child(label.clone()),
                         )
@@ -2213,7 +2213,7 @@ impl ActiveCallWindowView {
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .text_color(hex(0xf1f5f9))
                                     .child(label.clone()),
                             )
@@ -2247,7 +2247,7 @@ impl ActiveCallWindowView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(ui_px(13.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(hex(0xf8fafc))
                             .child(if is_group {
@@ -2430,7 +2430,7 @@ impl ActiveCallWindowView {
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(hex(0xb7d2f2))
                         .child(labels[4]),
                 ),
@@ -2477,7 +2477,7 @@ impl ActiveCallWindowView {
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .text_color(hex(0xb7d2f2))
                             .child(labels[5]),
                     ),
@@ -2677,7 +2677,7 @@ fn dock_btn(
         )
         .child(
             div()
-                .text_size(px(11.0))
+                .text_size(ui_px(11.0))
                 .text_color(hex(0xb7d2f2))
                 .child(label),
         )
@@ -2690,7 +2690,7 @@ fn status_chip(text: &str, bg: gpui::Hsla, fg: gpui::Hsla) -> AnyElement {
         .py(px(5.0))
         .rounded_full()
         .bg(bg)
-        .text_size(px(12.0))
+        .text_size(ui_px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .child(text.to_string())
@@ -2706,7 +2706,7 @@ fn dev_sec_hdr(ico: IconKind, label: &'static str) -> AnyElement {
         .child(icon(ico, 13.0, hex(0x93c5fd)))
         .child(
             div()
-                .text_size(px(11.5))
+                .text_size(ui_px(11.5))
                 .font_weight(FontWeight::BOLD)
                 .text_color(hex(0x93c5fd))
                 .child(label),

@@ -124,6 +124,106 @@ pub fn start_periodic_refresh(store: Entity<AppStore>, cx: &mut App) {
     .detach();
 }
 
+/// Cập nhật danh sách các hồ sơ + huy hiệu thông báo chưa đọc sang `AppStore.rail_profiles`.
+pub fn refresh_rail_profiles_now(store: Entity<AppStore>, cx: &mut App) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let Ok(list) = spawn_bg(async move {
+            tokio::task::spawn_blocking(api::list_profiles)
+                .await
+                .unwrap_or_default()
+        })
+        .await
+        else {
+            return;
+        };
+        store.update(cx, |s, cx| {
+            if s.rail_profiles != list {
+                s.rail_profiles = list;
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+}
+
+/// Bấm vào avatar profile trên thanh trái: mở/khôi phục cửa sổ hồ sơ đó và (nếu bật tuỳ chọn)
+/// tự ẩn cửa sổ hiện tại xuống nền.
+pub fn switch_profile_window(store: Entity<AppStore>, id: String, label: String, cx: &mut App) {
+    let clean = id.trim().to_string();
+    if clean.is_empty() {
+        return;
+    }
+    if clean == api::active_profile_id() {
+        store.update(cx, |_, cx| {
+            cx.emit(AppEvent::FocusMainWindow);
+        });
+        return;
+    }
+    let (lang, auto_hide) = {
+        let s = store.read(cx);
+        (s.lang(), s.shell_settings.auto_hide_on_profile_switch)
+    };
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let id_bg = clean.clone();
+        let res = spawn_bg(async move {
+            tokio::task::spawn_blocking(move || api::launch_profile(&id_bg))
+                .await
+                .map_err(|e| e.to_string())?
+        })
+        .await;
+        store.update(cx, |s, cx| {
+            match res {
+                Ok(Ok(())) => {
+                    if auto_hide {
+                        cx.emit(AppEvent::HideMainWindow);
+                    } else {
+                        let msg = if lang.is_en() {
+                            format!("Opened profile \"{label}\"")
+                        } else {
+                            format!("Đã mở cửa sổ hồ sơ \"{label}\"")
+                        };
+                        s.show_toast(msg, false, cx);
+                    }
+                }
+                Ok(Err(e)) => s.show_toast(e, true, cx),
+                Err(e) => s.show_toast(e.to_string(), true, cx),
+            }
+        });
+        cx.update(|cx| refresh_rail_profiles_now(store, cx));
+    })
+    .detach();
+}
+
+/// Vòng nền nhẹ (4s) đồng bộ trạng thái running/hidden và số thông báo của các profile sang thanh trái.
+pub fn start_rail_profile_poller(store: Entity<AppStore>, cx: &mut App) {
+    refresh_rail_profiles_now(store.clone(), cx);
+    cx.spawn(async move |cx: &mut AsyncApp| loop {
+        cx.background_executor()
+            .timer(Duration::from_secs(4))
+            .await;
+        let visible = cx.update(|cx| store.read(cx).main_window_visible);
+        if !visible {
+            continue;
+        }
+        let Ok(list) = spawn_bg(async move {
+            tokio::task::spawn_blocking(api::list_profiles)
+                .await
+                .unwrap_or_default()
+        })
+        .await
+        else {
+            continue;
+        };
+        store.update(cx, |s, cx| {
+            if s.rail_profiles != list {
+                s.rail_profiles = list;
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+}
+
 /// Khôi phục phiên lúc mở app:
 /// - Đọc góc xoay media đã lưu
 /// - Gọi `api::restore()`
@@ -276,6 +376,10 @@ pub fn logout_now(store: Entity<AppStore>, cx: &mut App) {
         cx.notify();
         s.logout_wipe
     });
+    logout_with_wipe(store, wipe, cx);
+}
+
+pub fn logout_with_wipe(store: Entity<AppStore>, wipe: bool, cx: &mut App) {
     cx.spawn(async move |cx: &mut AsyncApp| {
         let res = spawn_bg(async move {
             let r = api::logout(wipe).await;
@@ -296,7 +400,8 @@ pub fn logout_now(store: Entity<AppStore>, cx: &mut App) {
                         let msg = i18n::t(s.lang(), "Đã đăng xuất", "Logged out");
                         s.show_toast(msg, false, cx);
                     });
-                    start_qr(store, cx);
+                    start_qr(store.clone(), cx);
+                    refresh_rail_profiles_now(store, cx);
                 });
             }
             Err(e) => store.update(cx, |s, cx| s.show_toast(e, true, cx)),
@@ -306,10 +411,14 @@ pub fn logout_now(store: Entity<AppStore>, cx: &mut App) {
 }
 
 pub fn reset_session(store: Entity<AppStore>, cx: &mut App) {
+    system::sound::stop_preview();
     system::sound::stop_ringtone_loop();
     system::notification::close_incoming_call_notification();
+    system::tray::set_account_label("");
+    system::notification::set_account_label("");
     clear_all_static_ui_caches();
     store.update(cx, |s, cx| {
+        s.close_overlay_modals();
         s.logged_in = false;
         s.account.clear();
         s.my_uid.clear();
@@ -320,16 +429,18 @@ pub fn reset_session(store: Entity<AppStore>, cx: &mut App) {
         s.qr_busy = false;
         s.qr_name.clear();
         s.qr_avatar.clear();
-        s.settings_open = false;
-        s.sync_open = false;
+        s.friends.clear();
+        s.incoming_reqs.clear();
+        s.sent_reqs.clear();
+        s.notifications.clear();
+        s.contacts_syncing = false;
+        s.contacts_sync_summary.clear();
         s.sync_msg.clear();
         s.sync_progress = SyncProgress::default();
-        s.logout_confirm = false;
         s.reset_account_session_state();
         s.rail_tab = 0;
         s.side_tab = 0;
         s.contacts_tab = 0;
-        crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
         s.sync_unread_badge();
         cx.emit(AppEvent::ComposerSetDraft(String::new()));
         cx.emit(AppEvent::SyncIncomingCallWindow(None));
@@ -337,6 +448,7 @@ pub fn reset_session(store: Entity<AppStore>, cx: &mut App) {
         cx.emit(AppEvent::LoggedInChanged(false));
         cx.notify();
     });
+    crate::app::backup_actions::refresh_backup_metadata(store, cx);
 }
 
 // ---------------------------------------------------------------------------
@@ -477,18 +589,43 @@ pub fn handle_event(store: &Entity<AppStore>, ev: &str, payload: Value, cx: &mut
             });
         }
         "group-call-ended" => handle_group_call_ended(store, payload, cx),
-        "data-wiped" | "logged-out" => reset_session(store.clone(), cx),
+        "data-wiped" | "logged-out" => {
+            reset_session(store.clone(), cx);
+            refresh_rail_profiles_now(store.clone(), cx);
+            start_qr(store.clone(), cx);
+        }
         "sync-progress" => handle_sync_progress(store, payload, cx),
         "sync-postprocess-done" => handle_post_sync_or_reconnect(store, false, cx),
         "ws-reconnected" | "ws_reconnected" => handle_post_sync_or_reconnect(store, true, cx),
+        "contacts-synced" => handle_contacts_synced(store, payload, cx),
+        "sync-pending-reminder" => {
+            store.update(cx, |s, cx| {
+                if s.logged_in && !s.sync_progress.running {
+                    let lang = s.lang();
+                    s.sync_open = true;
+                    s.sync_msg = i18n::t(
+                        lang,
+                        "Phiên đồng bộ tin nhắn & danh bạ ban đầu chưa hoàn tất — bấm Bắt đầu đồng bộ để tiếp tục.",
+                        "Initial message & contact sync has not completed — tap Start sync to resume.",
+                    )
+                    .into();
+                    cx.notify();
+                }
+            });
+        }
         "session-expired" => {
+            let lang = store.read(cx).lang();
             reset_session(store.clone(), cx);
+            refresh_rail_profiles_now(store.clone(), cx);
+            system::notification::notify_session_expired(lang);
             store.update(cx, |s, cx| {
                 let msg = i18n::t(
                     s.lang(),
-                    "Phiên đã hết hạn, quét QR lại",
-                    "Session expired, please scan QR again",
+                    "Phiên Zalo đã bị đăng xuất hoặc hết hạn, vui lòng quét QR lại",
+                    "Session signed out or expired, please scan QR again",
                 );
+                s.qr_msg = msg.to_string();
+                s.qr_err = true;
                 s.show_toast(msg, true, cx);
             });
             let store_qr = store.clone();
@@ -671,7 +808,6 @@ fn handle_qr_done(store: &Entity<AppStore>, payload: Value, cx: &mut App) {
         s.rail_tab = 0;
         s.side_tab = 0;
         s.contacts_tab = 0;
-        crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
         let lang = s.lang();
         if auto_sync {
             s.sync_open = true;
@@ -711,6 +847,7 @@ fn handle_qr_done(store: &Entity<AppStore>, payload: Value, cx: &mut App) {
     load_emoji(store.clone(), cx);
     load_me(store.clone(), cx);
     chat_actions::load_threads(store.clone(), cx);
+    crate::app::backup_actions::refresh_backup_metadata(store.clone(), cx);
 }
 
 // ---------------------------------------------------------------------------
@@ -1339,6 +1476,34 @@ fn handle_post_sync_or_reconnect(
         }
     })
     .detach();
+}
+
+fn handle_contacts_synced(store: &Entity<AppStore>, payload: Value, cx: &mut App) {
+    let friends_cnt = payload
+        .get("friends_count")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let groups_cnt = payload
+        .get("groups_count")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0);
+    let sess_gen = store.update(cx, |s, cx| {
+        if !s.logged_in {
+            return None;
+        }
+        s.contacts_syncing = false;
+        s.contacts_sync_summary = if s.lang().is_en() {
+            format!("{friends_cnt} friends · {groups_cnt} groups")
+        } else {
+            format!("{friends_cnt} bạn bè · {groups_cnt} nhóm")
+        };
+        cx.notify();
+        Some(s.session_gen)
+    });
+    if sess_gen.is_some() {
+        refresh_friends_silent(store.clone(), cx);
+        chat_actions::load_threads(store.clone(), cx);
+    }
 }
 
 fn sync_check_now(store: Entity<AppStore>, cx: &mut App) {
@@ -2065,6 +2230,18 @@ pub fn handle_system_event(store: &Entity<AppStore>, payload: Value, cx: &mut Ap
         "show-main" | "focus-main-window" => {
             store.update(cx, |_, cx| {
                 cx.emit(AppEvent::FocusMainWindow);
+            });
+            refresh_rail_profiles_now(store.clone(), cx);
+        }
+        "hide-main" => {
+            store.update(cx, |_, cx| {
+                cx.emit(AppEvent::HideMainWindow);
+            });
+            refresh_rail_profiles_now(store.clone(), cx);
+        }
+        "relog-profile" => {
+            store.update(cx, |_, cx| {
+                cx.emit(AppEvent::RelogProfile);
             });
         }
         "quit" => {

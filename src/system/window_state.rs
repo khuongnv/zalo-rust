@@ -116,6 +116,8 @@ pub struct ShellSettings {
     pub auto_check_updates: bool,
     /// Tự động áp dụng bản cập nhật và mở lại ứng dụng ngay khi tải & xác thực xong.
     pub auto_restart_after_update: bool,
+    /// Tự động ẩn cửa sổ hiện tại xuống nền khi chuyển sang mở một hồ sơ khác từ thanh bên.
+    pub auto_hide_on_profile_switch: bool,
     /// Giới hạn render về 60Hz (`false` = mở khoá Full Hz theo màn hình).
     pub cap_60fps: bool,
     /// Phát âm thanh cho notification mới.
@@ -184,6 +186,7 @@ impl Default for ShellSettings {
             autostart: false,
             auto_check_updates: true,
             auto_restart_after_update: true,
+            auto_hide_on_profile_switch: false,
             cap_60fps: false,
             sound: true,
             noti_sound: String::new(),
@@ -234,6 +237,7 @@ impl ShellSettings {
                 | "autostart"
                 | "auto_check_updates"
                 | "auto_restart_after_update"
+                | "auto_hide_on_profile_switch"
                 | "cap_60fps"
                 | "sound"
                 | "hide_typing"
@@ -253,6 +257,7 @@ impl ShellSettings {
                         "autostart" => out.autostart = b,
                         "auto_check_updates" => out.auto_check_updates = b,
                         "auto_restart_after_update" => out.auto_restart_after_update = b,
+                        "auto_hide_on_profile_switch" => out.auto_hide_on_profile_switch = b,
                         "cap_60fps" => out.cap_60fps = b,
                         "sound" => out.sound = b,
                         "hide_typing" => out.hide_typing = b,
@@ -280,8 +285,8 @@ impl ShellSettings {
                 }
                 "font_size" => {
                     if let Some(s) = v.as_str() {
-                        if matches!(s, "sm" | "md" | "lg") {
-                            out.font_size = s.to_string();
+                        if let Some(norm) = normalize_font_size(s) {
+                            out.font_size = norm.to_string();
                         }
                     }
                 }
@@ -743,6 +748,18 @@ pub fn effective_download_dir() -> PathBuf {
     default_downloads_dir()
 }
 
+/// Chuẩn hoá mã cỡ chữ giao diện & tin nhắn (`sm` | `md` | `lg` | `xl` | `2xl`).
+pub fn normalize_font_size(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "sm" | "small" => Some("sm"),
+        "md" | "medium" => Some("md"),
+        "lg" | "large" => Some("lg"),
+        "xl" | "xlarge" | "extra_large" | "extra-large" => Some("xl"),
+        "2xl" | "xxl" | "xxlarge" => Some("2xl"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -931,6 +948,7 @@ mod tests {
             autostart: true,
             auto_check_updates: false,
             auto_restart_after_update: false,
+            auto_hide_on_profile_switch: true,
             cap_60fps: true,
             sound: false,
             noti_sound: "noti-pop.mp3".into(),
@@ -948,8 +966,9 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         let obj = v.as_object().unwrap();
-        assert_eq!(obj.len(), 32);
+        assert_eq!(obj.len(), 33);
         assert_eq!(v["auto_restart_after_update"], false);
+        assert_eq!(v["auto_hide_on_profile_switch"], true);
         assert_eq!(v["theme"], "light");
         assert_eq!(v["lang"], "en");
         assert_eq!(v["font_size"], "lg");
@@ -996,6 +1015,13 @@ mod tests {
         }));
         assert_eq!(rejected.theme, "light");
         assert_eq!(rejected.font_size, "lg");
+
+        let xl = merged.merged_with_patch(&serde_json::json!({ "font_size": "xl" }));
+        assert_eq!(xl.font_size, "xl");
+        let xxl = merged.merged_with_patch(&serde_json::json!({ "font_size": "2xl" }));
+        assert_eq!(xxl.font_size, "2xl");
+        let alias = merged.merged_with_patch(&serde_json::json!({ "font_size": "xlarge" }));
+        assert_eq!(alias.font_size, "xl");
     }
 
     #[test]

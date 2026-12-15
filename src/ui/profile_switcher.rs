@@ -11,13 +11,15 @@ use gpui::{
     Subscription, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::tooltip::Tooltip;
 
 use crate::api::{self, ProfileStatus};
-use crate::app::{spawn_bg, AppStore};
+use crate::app::{AppEvent, AppStore, events, spawn_bg};
 use crate::i18n::t;
-use crate::ui::common::{modal_backdrop, render_avatar};
+use crate::system::window_state;
+use crate::ui::common::{count_badge, modal_backdrop, render_avatar};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{hex, hexa};
+use crate::ui::theme::{hex, hexa, ui_font_scale, ui_px};
 
 pub struct ProfileSwitcherModalView {
     store: Entity<AppStore>,
@@ -29,6 +31,7 @@ pub struct ProfileSwitcherModalView {
     was_open: bool,
     renaming_id: Option<String>,
     confirm_delete_id: Option<String>,
+    confirm_relog_id: Option<String>,
     err_msg: String,
     _subs: Vec<Subscription>,
 }
@@ -66,6 +69,7 @@ impl ProfileSwitcherModalView {
             was_open: false,
             renaming_id: None,
             confirm_delete_id: None,
+            confirm_relog_id: None,
             err_msg: String::new(),
             _subs: vec![sub1, sub2],
         }
@@ -97,8 +101,9 @@ impl ProfileSwitcherModalView {
                 store.update(cx, |s, cx| {
                     if !active_lbl.is_empty() {
                         s.active_profile_label = active_lbl;
-                        cx.notify();
                     }
+                    s.rail_profiles = list.clone();
+                    cx.notify();
                 });
             });
             let _ = this.update(cx, |view, cx| {
@@ -114,6 +119,7 @@ impl ProfileSwitcherModalView {
         self.was_open = false;
         self.renaming_id = None;
         self.confirm_delete_id = None;
+        self.confirm_relog_id = None;
         self.err_msg.clear();
         self.store.update(cx, |s, cx| {
             s.accounts_modal_open = false;
@@ -258,6 +264,7 @@ impl ProfileSwitcherModalView {
         self.busy = true;
         self.err_msg.clear();
         cx.notify();
+        let store = self.store.clone();
         cx.spawn(async move |this, cx: &mut AsyncApp| {
             let res = spawn_bg(async move {
                 tokio::task::spawn_blocking(move || api::delete_profile(&id))
@@ -275,6 +282,78 @@ impl ProfileSwitcherModalView {
                 }
                 cx.notify();
             });
+            let _ = cx.update(|cx| events::refresh_rail_profiles_now(store, cx));
+        })
+        .detach();
+    }
+
+    fn hide_window(&mut self, id: String, is_current: bool, cx: &mut Context<Self>) {
+        if is_current {
+            self.close(cx);
+            self.store.update(cx, |_, cx| {
+                cx.emit(AppEvent::HideMainWindow);
+            });
+            return;
+        }
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.err_msg.clear();
+        cx.notify();
+        let store = self.store.clone();
+        cx.spawn(async move |this, cx: &mut AsyncApp| {
+            let res = spawn_bg(async move {
+                tokio::task::spawn_blocking(move || api::hide_profile_window(&id))
+                    .await
+                    .map_err(|e| e.to_string())?
+            })
+            .await;
+            let _ = this.update(cx, |view, cx| {
+                view.busy = false;
+                match res {
+                    Ok(Ok(())) => view.reload(cx),
+                    Ok(Err(e)) => view.err_msg = e,
+                    Err(e) => view.err_msg = e.to_string(),
+                }
+                cx.notify();
+            });
+            let _ = cx.update(|cx| events::refresh_rail_profiles_now(store, cx));
+        })
+        .detach();
+    }
+
+    fn relog_profile(&mut self, id: String, is_current: bool, wipe: bool, cx: &mut Context<Self>) {
+        self.confirm_relog_id = None;
+        if is_current {
+            self.close(cx);
+            events::logout_with_wipe(self.store.clone(), wipe, cx);
+            return;
+        }
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.err_msg.clear();
+        cx.notify();
+        let store = self.store.clone();
+        cx.spawn(async move |this, cx: &mut AsyncApp| {
+            let res = spawn_bg(async move {
+                tokio::task::spawn_blocking(move || api::relog_profile(&id, wipe))
+                    .await
+                    .map_err(|e| e.to_string())?
+            })
+            .await;
+            let _ = this.update(cx, |view, cx| {
+                view.busy = false;
+                match res {
+                    Ok(Ok(())) => view.reload(cx),
+                    Ok(Err(e)) => view.err_msg = e,
+                    Err(e) => view.err_msg = e.to_string(),
+                }
+                cx.notify();
+            });
+            let _ = cx.update(|cx| events::refresh_rail_profiles_now(store, cx));
         })
         .detach();
     }
@@ -282,12 +361,13 @@ impl ProfileSwitcherModalView {
 
 impl Render for ProfileSwitcherModalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (open, lang, pal) = {
+        let (open, lang, pal, auto_hide_switch) = {
             let s = self.store.read(cx);
             (
                 s.accounts_modal_open,
                 s.lang(),
                 crate::ui::theme::palette(&s.shell_settings.theme),
+                s.shell_settings.auto_hide_on_profile_switch,
             )
         };
         if !open {
@@ -300,8 +380,11 @@ impl Render for ProfileSwitcherModalView {
         }
 
         let vp = window.viewport_size();
-        let max_w = (f32::from(vp.width) - 28.0).clamp(340.0, 520.0);
-        let max_h = (f32::from(vp.height) - 48.0).clamp(360.0, 620.0);
+        let extra = (ui_font_scale() - 1.0).max(0.0);
+        let target_w = (520.0 * (1.0 + extra * 0.42)).round();
+        let max_w = (f32::from(vp.width) - 28.0).clamp(340.0, target_w.max(520.0));
+        let target_h = (620.0 * (1.0 + extra * 0.25)).round();
+        let max_h = (f32::from(vp.height) - 48.0).clamp(360.0, target_h.max(620.0));
 
         let v_bg = cx.entity().clone();
         let v_hdr = cx.entity().clone();
@@ -338,7 +421,7 @@ impl Render for ProfileSwitcherModalView {
                     )
                     .child(
                         div()
-                            .text_size(px(15.0))
+                            .text_size(ui_px(15.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(pal.text)
                             .child(t(
@@ -393,6 +476,7 @@ impl Render for ProfileSwitcherModalView {
                     ),
             );
 
+        let st_autohide = self.store.clone();
         let info_box = div()
             .w_full()
             .px(px(11.0))
@@ -401,13 +485,76 @@ impl Render for ProfileSwitcherModalView {
             .bg(pal.surface2)
             .border_1()
             .border_color(pal.border)
-            .text_size(px(11.5))
-            .text_color(pal.text2)
-            .child(t(
-                lang,
-                "Mỗi hồ sơ chạy trên một cửa sổ độc lập và lưu DB/tin nhắn riêng biệt. Bạn có thể mở 2+ tài khoản Zalo song song cùng lúc.",
-                "Each profile runs in its own isolated window and encrypted DB. You can keep 2+ Zalo accounts open side-by-side.",
-            ));
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(ui_px(11.5))
+                    .text_color(pal.text2)
+                    .child(t(
+                        lang,
+                        "Mỗi hồ sơ chạy trên một cửa sổ độc lập và lưu DB/tin nhắn riêng biệt. Bạn có thể mở 2+ tài khoản hoặc ẩn bớt cửa sổ xuống nền (vẫn giữ thông báo & huy hiệu trên thanh trái).",
+                        "Each profile runs in an isolated window and encrypted DB. You can open multiple accounts side-by-side or hide inactive windows to the background while keeping notification badges on the left rail.",
+                    )),
+            )
+            .child(
+                div()
+                    .id("prof-toggle-autohide")
+                    .pt(px(6.0))
+                    .border_t_1()
+                    .border_color(pal.line_soft)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        let next_val = !auto_hide_switch;
+                        let next_cfg = window_state::update_settings(&serde_json::json!({
+                            "auto_hide_on_profile_switch": next_val
+                        }));
+                        st_autohide.update(cx, |s, cx| {
+                            s.shell_settings = next_cfg;
+                            cx.notify();
+                        });
+                    })
+                    .child(
+                        div()
+                            .text_size(ui_px(11.5))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal.text)
+                            .child(t(
+                                lang,
+                                "Tự ẩn cửa sổ hiện tại khi bấm chuyển sang hồ sơ khác",
+                                "Auto-hide current window when switching profile from rail",
+                            )),
+                    )
+                    .child(
+                        div()
+                            .px(px(8.0))
+                            .py(px(2.5))
+                            .rounded_full()
+                            .bg(if auto_hide_switch {
+                                pal.accent
+                            } else {
+                                pal.surface3
+                            })
+                            .text_size(ui_px(10.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if auto_hide_switch {
+                                hex(0xffffff)
+                            } else {
+                                pal.muted
+                            })
+                            .child(if auto_hide_switch {
+                                t(lang, "Bật", "On")
+                            } else {
+                                t(lang, "Tắt", "Off")
+                            }),
+                    ),
+            );
 
         let mut list_col = div().w_full().flex().flex_col().gap(px(8.0));
         for (i, st) in self.profiles.iter().enumerate() {
@@ -426,43 +573,67 @@ impl Render for ProfileSwitcherModalView {
                 format!("Chưa đăng nhập · --profile {}", p.id)
             };
 
+            let unread_total = st.unread_count.saturating_add(st.notif_count);
             let status_badge = if st.is_current {
                 div()
                     .px(px(7.0))
                     .py(px(2.0))
                     .rounded_full()
                     .bg(hexa(0x22c55e, 0.16))
-                    .text_size(px(10.0))
+                    .text_size(ui_px(10.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.green)
                     .child(t(lang, "Cửa sổ này", "Current"))
-            } else if st.running {
+            } else if st.running && st.window_visible {
                 div()
                     .px(px(7.0))
                     .py(px(2.0))
                     .rounded_full()
                     .bg(pal.accent_soft)
-                    .text_size(px(10.0))
+                    .text_size(ui_px(10.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.accent_fg)
                     .child(t(lang, "Đang mở", "Running"))
+            } else if st.running {
+                div()
+                    .px(px(7.0))
+                    .py(px(2.0))
+                    .rounded_full()
+                    .bg(hexa(0xf59e0b, 0.16))
+                    .text_size(ui_px(10.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(hex(0xf59e0b))
+                    .child(t(lang, "Đang ẩn", "Hidden"))
             } else {
                 div()
                     .px(px(7.0))
                     .py(px(2.0))
                     .rounded_full()
                     .bg(pal.surface3)
-                    .text_size(px(10.0))
+                    .text_size(ui_px(10.0))
                     .text_color(pal.muted)
                     .child(t(lang, "Đã đóng", "Closed"))
             };
 
             let is_renaming = self.renaming_id.as_deref() == Some(p.id.as_str());
             let is_confirm_del = self.confirm_delete_id.as_deref() == Some(p.id.as_str());
+            let is_confirm_relog = self.confirm_relog_id.as_deref() == Some(p.id.as_str());
 
             let id_launch = p.id.clone();
             let lbl_launch = p.label.clone();
             let v_launch = cx.entity().clone();
+            let id_hide = p.id.clone();
+            let is_cur_hide = st.is_current;
+            let v_hide = cx.entity().clone();
+            let id_relog = p.id.clone();
+            let v_relog = cx.entity().clone();
+            let v_relog_cancel = cx.entity().clone();
+            let id_relog_keep = p.id.clone();
+            let is_cur_relog_keep = st.is_current;
+            let v_relog_keep = cx.entity().clone();
+            let id_relog_wipe = p.id.clone();
+            let is_cur_relog_wipe = st.is_current;
+            let v_relog_wipe = cx.entity().clone();
             let id_ren = p.id.clone();
             let lbl_ren = p.label.clone();
             let v_ren = cx.entity().clone();
@@ -474,6 +645,7 @@ impl Render for ProfileSwitcherModalView {
             let v_del_go = cx.entity().clone();
             let v_ren_save = cx.entity().clone();
             let v_ren_cancel = cx.entity().clone();
+            let running_for_del = st.running;
 
             let mut row_card = div()
                 .id(ElementId::Name(SharedString::from(format!("prof-row-{i}"))))
@@ -515,17 +687,25 @@ impl Render for ProfileSwitcherModalView {
                                         .gap(px(6.0))
                                         .child(
                                             div()
-                                                .text_size(px(12.5))
+                                                .text_size(ui_px(12.5))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(pal.text)
                                                 .truncate()
                                                 .child(display_title),
                                         )
-                                        .child(status_badge),
+                                        .child(status_badge)
+                                        .when(unread_total > 0, |el| {
+                                            let label = if unread_total > 99 {
+                                                "99+".to_string()
+                                            } else {
+                                                unread_total.to_string()
+                                            };
+                                            el.child(count_badge(label, pal.badge, hex(0xffffff), true))
+                                        }),
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(10.5))
+                                        .text_size(ui_px(10.5))
                                         .text_color(pal.muted)
                                         .truncate()
                                         .child(sub_line),
@@ -547,7 +727,7 @@ impl Render for ProfileSwitcherModalView {
                                             .py(px(5.0))
                                             .rounded(px(8.0))
                                             .bg(pal.accent)
-                                            .text_size(px(11.0))
+                                            .text_size(ui_px(11.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(hex(0xffffff))
                                             .cursor_pointer()
@@ -560,13 +740,84 @@ impl Render for ProfileSwitcherModalView {
                                                     this.launch_existing(id, lbl, cx);
                                                 });
                                             })
-                                            .child(if st.running {
+                                            .child(if st.running && st.window_visible {
                                                 t(lang, "Nổi cửa sổ", "Focus")
+                                            } else if st.running {
+                                                t(lang, "Hiện cửa sổ", "Show")
                                             } else {
                                                 t(lang, "Mở song song", "Open")
                                             }),
                                     )
                                 })
+                                .when(st.is_current || (st.running && st.window_visible), |el| {
+                                    el.child(
+                                        div()
+                                            .id(ElementId::Name(SharedString::from(format!(
+                                                "prof-hide-{i}"
+                                            ))))
+                                            .size(px(26.0))
+                                            .rounded(px(7.0))
+                                            .bg(pal.surface)
+                                            .border_1()
+                                            .border_color(pal.border)
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .cursor_pointer()
+                                            .hover(move |s| s.bg(pal.surface3))
+                                            .tooltip(move |window, cx| {
+                                                Tooltip::new(t(
+                                                    lang,
+                                                    "Ẩn cửa sổ xuống nền",
+                                                    "Hide window to background",
+                                                ))
+                                                .build(window, cx)
+                                            })
+                                            .on_click(move |_, _, cx| {
+                                                cx.stop_propagation();
+                                                let id = id_hide.clone();
+                                                v_hide.update(cx, |this, cx| {
+                                                    this.hide_window(id, is_cur_hide, cx);
+                                                });
+                                            })
+                                            .child(icon(IconKind::EyeOff, 12.0, pal.text2)),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .id(ElementId::Name(SharedString::from(format!(
+                                            "prof-relog-{i}"
+                                        ))))
+                                        .size(px(26.0))
+                                        .rounded(px(7.0))
+                                        .bg(pal.surface)
+                                        .border_1()
+                                        .border_color(pal.border)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(move |s| s.bg(pal.surface3))
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(t(
+                                                lang,
+                                                "Đăng nhập lại (quét QR mới)",
+                                                "Re-login (scan new QR)",
+                                            ))
+                                            .build(window, cx)
+                                        })
+                                        .on_click(move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            let id = id_relog.clone();
+                                            v_relog.update(cx, |this, cx| {
+                                                this.confirm_relog_id = Some(id);
+                                                this.confirm_delete_id = None;
+                                                this.renaming_id = None;
+                                                cx.notify();
+                                            });
+                                        })
+                                        .child(icon(IconKind::RotateCw, 12.0, pal.accent_fg)),
+                                )
                                 .child(
                                     div()
                                         .id(ElementId::Name(SharedString::from(format!(
@@ -582,6 +833,10 @@ impl Render for ProfileSwitcherModalView {
                                         .justify_center()
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(pal.surface3))
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(t(lang, "Đổi tên hồ sơ", "Rename profile"))
+                                                .build(window, cx)
+                                        })
                                         .on_click(move |_, window, cx| {
                                             cx.stop_propagation();
                                             let val = lbl_ren.clone();
@@ -592,12 +847,13 @@ impl Render for ProfileSwitcherModalView {
                                             v_ren.update(cx, |this, cx| {
                                                 this.renaming_id = Some(id);
                                                 this.confirm_delete_id = None;
+                                                this.confirm_relog_id = None;
                                                 cx.notify();
                                             });
                                         })
                                         .child(icon(IconKind::Edit, 12.0, pal.text2)),
                                 )
-                                .when(!is_default && !st.running, |el| {
+                                .when(!is_default && !st.is_current, |el| {
                                     el.child(
                                         div()
                                             .id(ElementId::Name(SharedString::from(format!(
@@ -613,11 +869,16 @@ impl Render for ProfileSwitcherModalView {
                                             .justify_center()
                                             .cursor_pointer()
                                             .hover(move |s| s.bg(hexa(0xef4444, 0.14)))
+                                            .tooltip(move |window, cx| {
+                                                Tooltip::new(t(lang, "Xoá hồ sơ", "Delete profile"))
+                                                    .build(window, cx)
+                                            })
                                             .on_click(move |_, _, cx| {
                                                 cx.stop_propagation();
                                                 let id = id_del.clone();
                                                 v_del.update(cx, |this, cx| {
                                                     this.confirm_delete_id = Some(id);
+                                                    this.confirm_relog_id = None;
                                                     this.renaming_id = None;
                                                     cx.notify();
                                                 });
@@ -658,7 +919,7 @@ impl Render for ProfileSwitcherModalView {
                                 .py(px(5.0))
                                 .rounded(px(7.0))
                                 .bg(pal.accent)
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .cursor_pointer()
@@ -679,7 +940,7 @@ impl Render for ProfileSwitcherModalView {
                                 .bg(pal.surface)
                                 .border_1()
                                 .border_color(pal.border)
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.text2)
                                 .cursor_pointer()
                                 .on_click(move |_, _, cx| {
@@ -690,6 +951,126 @@ impl Render for ProfileSwitcherModalView {
                                     });
                                 })
                                 .child(t(lang, "Huỷ", "Cancel")),
+                        ),
+                );
+            }
+
+            if is_confirm_relog {
+                row_card = row_card.child(
+                    div()
+                        .w_full()
+                        .px(px(8.0))
+                        .py(px(7.0))
+                        .rounded(px(8.0))
+                        .bg(pal.accent_soft)
+                        .border_1()
+                        .border_color(hexa(0x0b7cff, 0.30))
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(ui_px(11.0))
+                                .text_color(pal.text)
+                                .child(t(
+                                    lang,
+                                    "Chọn cách đăng nhập lại hồ sơ này:",
+                                    "Choose how to re-login this profile:",
+                                )),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(
+                                    div()
+                                        .id(ElementId::Name(SharedString::from(format!(
+                                            "prof-relog-keep-{i}"
+                                        ))))
+                                        .px(px(8.0))
+                                        .py(px(4.0))
+                                        .rounded(px(6.0))
+                                        .bg(pal.accent)
+                                        .text_size(ui_px(11.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(hex(0xffffff))
+                                        .cursor_pointer()
+                                        .on_click(move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            let id = id_relog_keep.clone();
+                                            v_relog_keep.update(cx, |this, cx| {
+                                                this.relog_profile(
+                                                    id,
+                                                    is_cur_relog_keep,
+                                                    false,
+                                                    cx,
+                                                );
+                                            });
+                                        })
+                                        .child(t(
+                                            lang,
+                                            "Quét QR lại (giữ lịch sử)",
+                                            "Relogin (keep history)",
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .id(ElementId::Name(SharedString::from(format!(
+                                            "prof-relog-wipe-{i}"
+                                        ))))
+                                        .px(px(8.0))
+                                        .py(px(4.0))
+                                        .rounded(px(6.0))
+                                        .bg(hexa(0xef4444, 0.14))
+                                        .border_1()
+                                        .border_color(hexa(0xef4444, 0.32))
+                                        .text_size(ui_px(11.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(pal.danger)
+                                        .cursor_pointer()
+                                        .on_click(move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            let id = id_relog_wipe.clone();
+                                            v_relog_wipe.update(cx, |this, cx| {
+                                                this.relog_profile(
+                                                    id,
+                                                    is_cur_relog_wipe,
+                                                    true,
+                                                    cx,
+                                                );
+                                            });
+                                        })
+                                        .child(t(
+                                            lang,
+                                            "Xoá sạch & quét QR mới",
+                                            "Wipe & new QR",
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .id(ElementId::Name(SharedString::from(format!(
+                                            "prof-relog-no-{i}"
+                                        ))))
+                                        .px(px(8.0))
+                                        .py(px(4.0))
+                                        .rounded(px(6.0))
+                                        .bg(pal.surface)
+                                        .border_1()
+                                        .border_color(pal.border)
+                                        .text_size(ui_px(11.0))
+                                        .text_color(pal.text2)
+                                        .cursor_pointer()
+                                        .on_click(move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            v_relog_cancel.update(cx, |this, cx| {
+                                                this.confirm_relog_id = None;
+                                                cx.notify();
+                                            });
+                                        })
+                                        .child(t(lang, "Huỷ", "Cancel")),
+                                ),
                         ),
                 );
             }
@@ -711,13 +1092,21 @@ impl Render for ProfileSwitcherModalView {
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.danger)
-                                .child(t(
-                                    lang,
-                                    "Xoá toàn bộ dữ liệu cục bộ của hồ sơ này?",
-                                    "Delete all local data of this profile?",
-                                )),
+                                .child(if running_for_del {
+                                    t(
+                                        lang,
+                                        "Sẽ đóng cửa sổ hồ sơ này và xoá toàn bộ dữ liệu cục bộ?",
+                                        "Close this profile window and delete all local data?",
+                                    )
+                                } else {
+                                    t(
+                                        lang,
+                                        "Xoá toàn bộ dữ liệu cục bộ của hồ sơ này?",
+                                        "Delete all local data of this profile?",
+                                    )
+                                }),
                         )
                         .child(
                             div()
@@ -735,7 +1124,7 @@ impl Render for ProfileSwitcherModalView {
                                         .bg(pal.surface)
                                         .border_1()
                                         .border_color(pal.border)
-                                        .text_size(px(11.0))
+                                        .text_size(ui_px(11.0))
                                         .text_color(pal.text2)
                                         .cursor_pointer()
                                         .on_click(move |_, _, cx| {
@@ -756,7 +1145,7 @@ impl Render for ProfileSwitcherModalView {
                                         .py(px(4.0))
                                         .rounded(px(6.0))
                                         .bg(pal.danger)
-                                        .text_size(px(11.0))
+                                        .text_size(ui_px(11.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(hex(0xffffff))
                                         .cursor_pointer()
@@ -788,7 +1177,7 @@ impl Render for ProfileSwitcherModalView {
             .gap(px(8.0))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.text)
                     .child(t(
@@ -826,7 +1215,7 @@ impl Render for ProfileSwitcherModalView {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if self.busy { pal.muted } else { hex(0xffffff) })
                             .when(!self.busy, |el| {
@@ -853,7 +1242,7 @@ impl Render for ProfileSwitcherModalView {
             .when(!self.err_msg.is_empty(), |el| {
                 el.child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.danger)
                         .child(self.err_msg.clone()),
                 )

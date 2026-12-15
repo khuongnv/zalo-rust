@@ -7,6 +7,7 @@
 //! - Tệp `<base_data_dir>/profiles.json` chỉ lưu metadata hiển thị công khai (tên hồ sơ,
 //!   `uid`, tên tài khoản, avatar), tuyệt đối không chứa cookie/secret/khoá mã hoá.
 
+use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_PROFILE_ID: &str = "default";
 const PROFILES_FILE: &str = "profiles.json";
+const PROFILE_BADGES_DIR: &str = "profile-badges";
 const MAX_PROFILE_ID_LEN: usize = 32;
 
 static ACTIVE_PROFILE: OnceLock<String> = OnceLock::new();
@@ -385,6 +387,125 @@ pub fn clear_profile_session_meta(base_dir: &Path, profile_id: &str) {
     }
 }
 
+/// Xoá phiên (`session.json`) + metadata tài khoản của hồ sơ mà vẫn giữ nguyên nhãn và lịch sử DB.
+pub fn clear_profile_session_only(base_dir: &Path, id: &str) -> Result<(), String> {
+    let clean_id = sanitize_profile_id(id).ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    let dir = profile_data_dir(base_dir, &clean_id);
+    let sess = dir.join("session.json");
+    match fs::remove_file(&sess) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Không xoá được session.json: {e}")),
+    }
+    clear_profile_session_meta(base_dir, &clean_id);
+    remove_profile_runtime_badge(base_dir, &clean_id);
+    Ok(())
+}
+
+/// Trạng thái đếm tin chưa đọc / thông báo & ẩn hiện cửa sổ dùng chung giữa các tiến trình hồ sơ
+/// (chỉ chứa số đếm không nhạy cảm, tuyệt đối không lưu nội dung tin hay khoá bí mật).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileRuntimeBadge {
+    #[serde(default)]
+    pub unread_count: u64,
+    #[serde(default)]
+    pub notif_count: u64,
+    #[serde(default)]
+    pub window_visible: bool,
+    #[serde(default)]
+    pub updated_ts: i64,
+}
+
+pub fn profile_badges_dir(base_dir: &Path) -> PathBuf {
+    base_dir.join(PROFILE_BADGES_DIR)
+}
+
+fn profile_badge_path(base_dir: &Path, profile_id: &str) -> Option<PathBuf> {
+    let clean_id = sanitize_profile_id(profile_id)?;
+    Some(profile_badges_dir(base_dir).join(format!("{clean_id}.json")))
+}
+
+/// Ghi nguyên tử trạng thái badge của riêng hồ sơ đang chạy vào `profile-badges/<id>.json`.
+pub fn write_profile_runtime_badge(
+    base_dir: &Path,
+    profile_id: &str,
+    unread_count: u64,
+    notif_count: u64,
+    window_visible: bool,
+) -> Result<(), String> {
+    let Some(clean_id) = sanitize_profile_id(profile_id) else {
+        return Err("ID hồ sơ không hợp lệ".into());
+    };
+    let dir = profile_badges_dir(base_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("tạo thư mục {}: {e}", dir.display()))?;
+    crate::vault::set_dir_mode_0700(&dir);
+
+    let payload = ProfileRuntimeBadge {
+        unread_count,
+        notif_count,
+        window_visible,
+        updated_ts: now_ms(),
+    };
+    let raw = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("{clean_id}.json"));
+    let tmp = dir.join(format!(
+        "{clean_id}.json.tmp.{}.{}",
+        std::process::id(),
+        now_ms()
+    ));
+
+    let mut opts = OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(&tmp)
+        .map_err(|e| format!("ghi {}: {e}", tmp.display()))?;
+    f.write_all(&raw).map_err(|e| e.to_string())?;
+    drop(f);
+    fs::rename(&tmp, &path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("cập nhật {}: {e}", path.display())
+    })?;
+    crate::vault::set_file_mode_0600(&path);
+    Ok(())
+}
+
+pub fn remove_profile_runtime_badge(base_dir: &Path, profile_id: &str) {
+    if let Some(path) = profile_badge_path(base_dir, profile_id) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+pub fn list_profile_runtime_badges(base_dir: &Path) -> HashMap<String, ProfileRuntimeBadge> {
+    let mut out = HashMap::new();
+    let dir = profile_badges_dir(base_dir);
+    let Ok(rd) = fs::read_dir(&dir) else {
+        return out;
+    };
+    for ent in rd.flatten() {
+        let path = ent.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(id) = sanitize_profile_id(stem) else {
+            continue;
+        };
+        if let Ok(bytes) = fs::read(&path) {
+            if let Ok(badge) = serde_json::from_slice::<ProfileRuntimeBadge>(&bytes) {
+                out.insert(id, badge);
+            }
+        }
+    }
+    out
+}
+
 /// Xoá một hồ sơ phụ và toàn bộ dữ liệu cục bộ của riêng hồ sơ đó (từ chối xoá `"default"`).
 pub fn delete_profile(base_dir: &Path, id: &str) -> Result<(), String> {
     let clean_id = sanitize_profile_id(id).ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
@@ -394,6 +515,7 @@ pub fn delete_profile(base_dir: &Path, id: &str) -> Result<(), String> {
     let mut list = list_profiles(base_dir);
     list.retain(|p| p.id != clean_id);
     write_profiles_raw(base_dir, &list)?;
+    remove_profile_runtime_badge(base_dir, &clean_id);
 
     let dir = profile_data_dir(base_dir, &clean_id);
     if dir.exists() && dir.starts_with(base_dir.join("profiles")) {
@@ -475,6 +597,35 @@ mod tests {
         delete_profile(&base, &p1.id).expect("delete secondary");
         assert!(!profile_data_dir(&base, &p1.id).exists());
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn profile_runtime_badge_and_clear_session_only_work() {
+        let base = temp_base("badges");
+        let p = create_profile(&base, "Khuong 2").expect("create");
+        let pdir = profile_data_dir(&base, &p.id);
+        fs::write(pdir.join("session.json"), br#"{"uid":"999"}"#).unwrap();
+        fs::write(pdir.join("keep.db"), b"db").unwrap();
+        sync_profile_metadata(&base, &p.id, "999", "Nick 999", "https://a/b.png");
+
+        write_profile_runtime_badge(&base, &p.id, 4, 2, false).expect("write badge");
+        let badges = list_profile_runtime_badges(&base);
+        let b = badges.get(&p.id).expect("badge exists");
+        assert_eq!(b.unread_count, 4);
+        assert_eq!(b.notif_count, 2);
+        assert!(!b.window_visible);
+
+        clear_profile_session_only(&base, &p.id).expect("clear session");
+        assert!(!pdir.join("session.json").exists());
+        assert!(pdir.join("keep.db").is_file());
+        let list = list_profiles(&base);
+        let entry = list.iter().find(|x| x.id == p.id).unwrap();
+        assert_eq!(entry.label, "Khuong 2");
+        assert!(entry.uid.is_empty());
+        assert!(list_profile_runtime_badges(&base).get(&p.id).is_none());
+
+        delete_profile(&base, &p.id).expect("delete");
         let _ = fs::remove_dir_all(&base);
     }
 }

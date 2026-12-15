@@ -22,7 +22,7 @@ use crate::app::{AppStore, chat_actions, media_cache};
 use crate::reaction::{
     can_send_reaction, my_reaction, norm_icon, reaction_preview, reaction_total,
 };
-use crate::ui::theme::{Palette, hex};
+use crate::ui::theme::{Palette, hex, ui_px};
 
 // ---------------------------------------------------------------------------
 // Hằng số thời lượng & kích thước popover reaction
@@ -285,7 +285,7 @@ pub fn render_reaction_pills(
         }
         pill = pill.child(
             div()
-                .text_size(px(11.0))
+                .text_size(ui_px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if has_my_react {
                     pal.accent_fg

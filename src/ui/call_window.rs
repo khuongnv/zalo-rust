@@ -27,7 +27,7 @@ use crate::app::{AppStore, IncomingPopupState, call_actions};
 use crate::i18n::t;
 use crate::ui::common::render_avatar;
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{hex, hexa, palette};
+use crate::ui::theme::{hex, hexa, palette, ui_px};
 
 const POPUP_W: f32 = 348.0;
 const CARD_H: f32 = 344.0;
@@ -304,7 +304,7 @@ impl Render for IncomingCallWindowView {
                     ))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hex(0xcfe4ff))
                             .child(badge_text),
@@ -369,7 +369,7 @@ impl Render for IncomingCallWindowView {
                     .max_w_full()
                     .px(px(6.0))
                     .pt(px(2.0))
-                    .text_size(px(17.0))
+                    .text_size(ui_px(17.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(hex(0xffffff))
                     .text_center()
@@ -378,7 +378,7 @@ impl Render for IncomingCallWindowView {
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(hex(0x8eb7eb))
                     .text_center()
                     .child(t(lang, "Đang đổ chuông…", "Ringing…")),
@@ -425,7 +425,7 @@ impl Render for IncomingCallWindowView {
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(hex(0xb7d2f2))
                             .whitespace_nowrap()
@@ -497,7 +497,7 @@ impl Render for IncomingCallWindowView {
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(hex(0xb7d2f2))
                         .whitespace_nowrap()
@@ -565,7 +565,7 @@ impl Render for IncomingCallWindowView {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(hex(0xb7d2f2))
                     .whitespace_nowrap()
@@ -632,7 +632,7 @@ impl Render for IncomingCallWindowView {
                         .child(icon(IconKind::Chat, 12.0, hex(0x8eb7eb)))
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(ui_px(10.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0x8eb7eb))
                                 .child(t(
@@ -682,7 +682,7 @@ impl Render for IncomingCallWindowView {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(hex(0xe6f0ff))
                                 .child(msg.clone()),
                         )

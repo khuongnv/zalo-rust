@@ -29,7 +29,7 @@ use crate::ui::common::{
 use crate::ui::icons::{IconKind, icon};
 use crate::ui::media as m;
 use crate::ui::reaction::render_reaction_glyph_for_store;
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, info_panel_width_px, palette, ui_px};
 
 pub const MENU_W: f64 = 244.0;
 pub const SUB_W: f64 = 268.0;
@@ -388,7 +388,7 @@ fn ctx_row(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(fg)
                 .truncate()
@@ -1256,7 +1256,7 @@ pub fn render_thread_context_menu(
                     .child(div().size(px(8.0)).rounded_full().bg(dot_color).flex_shrink_0())
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(if on {
                                 FontWeight::SEMIBOLD
                             } else {
@@ -1275,7 +1275,7 @@ pub fn render_thread_context_menu(
                 .flex_col()
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.muted)
                         .child(t(lang, "Phân loại", "Labels")),
@@ -2147,7 +2147,11 @@ pub fn render_quick_react_bar(
         let mine_reacted = crate::reaction::my_reaction(&s.messages, idx, &s.my_uid).is_some();
         let is_mine_msg = s.messages.get(idx).map(|m| m.mine).unwrap_or(false);
         let in_lightbox = s.lightbox.is_some();
-        let info_w = if s.show_info { 300.0 } else { 0.0 };
+        let info_w = if s.show_info {
+            info_panel_width_px() as f64
+        } else {
+            0.0
+        };
         let personal_bar = if s.shell_settings.quick_react_bar.is_empty() {
             crate::system::window_state::default_quick_react_bar()
         } else {
@@ -2418,7 +2422,7 @@ pub fn render_quick_react_bar(
                     .gap(px(1.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text2)
                             .child(format!(
@@ -2429,7 +2433,7 @@ pub fn render_quick_react_bar(
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(ui_px(10.5))
                             .text_color(pal.muted)
                             .child(t(
                                 lang,
@@ -2452,7 +2456,7 @@ pub fn render_quick_react_bar(
                             .bg(pal.surface2)
                             .border_1()
                             .border_color(pal.border)
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .cursor_pointer()
                             .hover(move |s| s.bg(pal.surface3))
@@ -2707,7 +2711,7 @@ pub fn render_reaction_detail(
                 .child(icon(IconKind::Smile, 26.0, pal.muted))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .text_color(pal.muted)
                         .child(t(lang, "Chưa có cảm xúc", "No reactions yet")),
                 ),
@@ -2725,7 +2729,7 @@ pub fn render_reaction_detail(
                 .bg(if all_on { pal.accent_soft } else { pal.surface2 })
                 .border_1()
                 .border_color(if all_on { pal.accent } else { pal.border })
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if all_on { pal.accent_fg } else { pal.text2 })
                 .cursor_pointer()
@@ -2765,7 +2769,7 @@ pub fn render_reaction_detail(
                     .child(render_react_glyph(store, &g.icon, 18.0, cx))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if on { pal.accent_fg } else { pal.text2 })
                             .child(g.count.to_string()),
@@ -2792,7 +2796,7 @@ pub fn render_reaction_detail(
                 if *cnt > 1 {
                     pill = pill.child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.muted)
                             .child(format!("×{cnt}")),
@@ -2847,7 +2851,7 @@ pub fn render_reaction_detail(
                             .child(render_avatar(store, p_avatar, p_name, 30.0, false, pal, cx))
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pal.text)
                                     .truncate()
@@ -3023,7 +3027,7 @@ pub fn render_message_detail(
                 .child(icon(kind, 14.0, pal.muted))
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text2)
                         .child(title),
@@ -3033,7 +3037,7 @@ pub fn render_message_detail(
         if list.is_empty() {
             sec = sec.child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .child(empty_msg),
             );
@@ -3073,7 +3077,7 @@ pub fn render_message_detail(
                         .child(render_avatar(store, &u.avatar, &u.name, 24.0, false, pal, cx))
                         .child(
                             div()
-                                .text_size(px(12.5))
+                                .text_size(ui_px(12.5))
                                 .text_color(pal.text)
                                 .max_w(px(140.0))
                                 .truncate()
@@ -3127,7 +3131,7 @@ pub fn render_message_detail(
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(ui_px(13.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(pal.text)
                                         .truncate()
@@ -3135,7 +3139,7 @@ pub fn render_message_detail(
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(11.0))
+                                        .text_size(ui_px(11.0))
                                         .text_color(pal.muted)
                                         .child(sent_at),
                                 ),
@@ -3146,7 +3150,7 @@ pub fn render_message_detail(
                                 .py(px(3.0))
                                 .rounded_full()
                                 .bg(badge_bg)
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(badge_fg)
                                 .child(overall_label.to_string()),
@@ -3154,7 +3158,7 @@ pub fn render_message_detail(
                 )
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .text_color(pal.text2)
                         .child(preview),
                 ),
@@ -3166,7 +3170,7 @@ pub fn render_message_detail(
                 .flex()
                 .items_center()
                 .gap(px(8.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.muted)
                 .child(icon(IconKind::Sync, 14.0, pal.accent_fg))
                 .child(t(lang, "Đang cập nhật trạng thái…", "Updating status…")),
@@ -3178,7 +3182,7 @@ pub fn render_message_detail(
                 .py(px(7.0))
                 .rounded(px(8.0))
                 .bg(hexa(0xf59e0b, 0.14))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.amber)
                 .child(t(
                     lang,
@@ -3236,7 +3240,7 @@ pub fn render_message_detail(
     } else if is_cloud {
         body = body.child(
             div()
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .text_color(pal.muted)
                 .child(t(
                     lang,

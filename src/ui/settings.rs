@@ -19,7 +19,9 @@ use crate::system::updater::{self, UpdatePhase, UpdateState};
 use crate::system::{SystemManager, sound, window_state};
 use crate::ui::common::{action_btn, modal_backdrop, modal_header, pill_badge};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette, sync_gpui_component_theme};
+use crate::ui::theme::{
+    Palette, hex, hexa, palette, scaled_ui_px, sync_gpui_component_theme, ui_font_scale, ui_px,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SettingsTab {
@@ -81,6 +83,7 @@ fn apply_shell_patch(
     let next = SystemManager::update_shell_settings(patch);
     let theme_now = next.theme.clone();
     crate::ui::theme::set_ui_font_pref(&next.font_family);
+    crate::ui::theme::set_ui_font_size(&next.font_size);
     store.update(cx, |s, cx| {
         s.shell_settings = next;
         cx.notify();
@@ -140,7 +143,7 @@ fn grouped_toggle_row(
                 .gap(px(2.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .whitespace_normal()
@@ -148,7 +151,7 @@ fn grouped_toggle_row(
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .whitespace_normal()
                         .child(desc.into()),
@@ -186,7 +189,7 @@ fn kbd_row(label: &'static str, keys: &'static str, pal: Palette) -> AnyElement 
         .gap(px(8.0))
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.text2)
                 .whitespace_nowrap()
                 .truncate()
@@ -200,7 +203,7 @@ fn kbd_row(label: &'static str, keys: &'static str, pal: Palette) -> AnyElement 
                 .bg(pal.surface3)
                 .border_1()
                 .border_color(pal.border_strong)
-                .text_size(px(10.5))
+                .text_size(ui_px(10.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal.text)
                 .whitespace_nowrap()
@@ -239,7 +242,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
             col = col.child(
                 div()
                     .mt(px(4.0))
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.accent_fg)
                     .whitespace_normal()
@@ -252,7 +255,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
                     .pb(px(3.0))
                     .border_b_1()
                     .border_color(pal.line_soft)
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.text)
                     .whitespace_normal()
@@ -293,7 +296,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(10.5))
+                            .text_size(ui_px(10.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(marker_color)
                             .flex_shrink_0()
@@ -303,7 +306,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
                         div()
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(pal.text2)
                             .whitespace_normal()
                             .child(cleaned),
@@ -312,7 +315,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
         } else {
             col = col.child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .whitespace_normal()
                     .child(clean_inline_md(line)),
@@ -322,7 +325,7 @@ fn render_release_markdown(body: &str, pal: Palette, lang: Lang) -> AnyElement {
     if !has_any {
         col = col.child(
             div()
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.muted)
                 .child(t(
                     lang,
@@ -345,7 +348,7 @@ fn footer_link(
         .px(px(4.0))
         .py(px(2.0))
         .rounded(px(5.0))
-        .text_size(px(11.5))
+        .text_size(ui_px(11.5))
         .font_weight(FontWeight::MEDIUM)
         .text_color(pal.muted)
         .cursor_pointer()
@@ -450,8 +453,8 @@ fn seg_btn(
         .id(id)
         .flex_1()
         .min_w_0()
-        .h(px(30.0))
-        .px(px(8.0))
+        .h(px(scaled_ui_px(30.0)))
+        .px(px(6.0))
         .rounded(px(7.0))
         .bg(bg)
         .border_1()
@@ -460,7 +463,7 @@ fn seg_btn(
         .items_center()
         .justify_center()
         .gap(px(5.0))
-        .text_size(px(12.0))
+        .text_size(ui_px(12.0))
         .font_weight(if active {
             FontWeight::SEMIBOLD
         } else {
@@ -498,8 +501,13 @@ fn grouped_seg_row(
     } else {
         pal.surface2
     };
+    let seg_w = if options.len() >= 5 {
+        (332.0 * (1.0 + (ui_font_scale() - 1.0).max(0.0) * 0.45)).round()
+    } else {
+        (282.0 * (1.0 + (ui_font_scale() - 1.0).max(0.0) * 0.38)).round()
+    };
     let mut seg_wrap = div()
-        .w(px(282.0))
+        .w(px(seg_w))
         .flex_shrink_0()
         .flex()
         .items_center()
@@ -545,7 +553,7 @@ fn grouped_seg_row(
                 )
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .child(title),
@@ -608,7 +616,7 @@ fn toggle_row(
                 .gap(px(2.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .whitespace_normal()
@@ -616,7 +624,7 @@ fn toggle_row(
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .whitespace_normal()
                         .child(desc.into()),
@@ -641,7 +649,7 @@ fn toggle_row(
 fn section_title(label: impl Into<SharedString>, pal: Palette) -> AnyElement {
     div()
         .px(px(2.0))
-        .text_size(px(11.5))
+        .text_size(ui_px(11.5))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(pal.muted)
         .child(label.into())
@@ -914,6 +922,8 @@ impl SettingsModalView {
         let st_fn_sm = self.store.clone();
         let st_fn_md = self.store.clone();
         let st_fn_lg = self.store.clone();
+        let st_fn_xl = self.store.clone();
+        let st_fn_2xl = self.store.clone();
         let st_enter = self.store.clone();
         let st_noti = self.store.clone();
         let st_preview = self.store.clone();
@@ -1059,7 +1069,7 @@ impl SettingsModalView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .child(t(lang, "Phông chữ", "Font")),
@@ -1071,10 +1081,10 @@ impl SettingsModalView {
                         pal.text2,
                     )),
             )
-            // 4. Cỡ chữ tin nhắn (Nhỏ / Vừa / Lớn)
+            // 4. Cỡ chữ hiển thị toàn bộ giao diện & tin nhắn (Nhỏ / Vừa / Lớn / Rất lớn / Cực lớn)
             .child(grouped_seg_row(
                 IconKind::Sliders,
-                t(lang, "Cỡ chữ tin nhắn", "Font size"),
+                t(lang, "Cỡ chữ hiển thị", "Display font size"),
                 true,
                 pal,
                 vec![
@@ -1118,6 +1128,36 @@ impl SettingsModalView {
                             apply_shell_patch(
                                 &st_fn_lg,
                                 json!({ "font_size": "lg" }),
+                                Some(window),
+                                cx,
+                            );
+                        },
+                    ),
+                    seg_btn(
+                        "set-font-xl",
+                        None,
+                        t(lang, "Rất lớn", "XL"),
+                        cur_font == "xl" || cur_font == "xlarge",
+                        pal,
+                        move |window, cx| {
+                            apply_shell_patch(
+                                &st_fn_xl,
+                                json!({ "font_size": "xl" }),
+                                Some(window),
+                                cx,
+                            );
+                        },
+                    ),
+                    seg_btn(
+                        "set-font-2xl",
+                        None,
+                        t(lang, "Cực lớn", "2XL"),
+                        cur_font == "2xl" || cur_font == "xxl" || cur_font == "xxlarge",
+                        pal,
+                        move |window, cx| {
+                            apply_shell_patch(
+                                &st_fn_2xl,
+                                json!({ "font_size": "2xl" }),
                                 Some(window),
                                 cx,
                             );
@@ -1286,7 +1326,7 @@ impl SettingsModalView {
                             .gap(px(2.0))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pal.text)
                                     .child(t(
@@ -1297,7 +1337,7 @@ impl SettingsModalView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.muted)
                                     .truncate()
                                     .child(eff_str),
@@ -1321,7 +1361,7 @@ impl SettingsModalView {
                                     .flex()
                                     .items_center()
                                     .gap(px(5.0))
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pal.accent_fg)
                                     .cursor_pointer()
@@ -1368,7 +1408,7 @@ impl SettingsModalView {
                                         .flex()
                                         .items_center()
                                         .gap(px(4.0))
-                                        .text_size(px(11.5))
+                                        .text_size(ui_px(11.5))
                                         .text_color(pal.muted)
                                         .cursor_pointer()
                                         .hover(move |s| s.bg(pal.surface3))
@@ -1398,7 +1438,7 @@ impl SettingsModalView {
                                     .flex()
                                     .items_center()
                                     .gap(px(5.0))
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(pie_fg)
                                     .cursor_pointer()
@@ -1428,7 +1468,7 @@ impl SettingsModalView {
                                     .flex()
                                     .items_center()
                                     .gap(px(5.0))
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(if pal.is_dark { hex(0x38bdf8) } else { hex(0x0284c7) })
                                     .cursor_pointer()
@@ -1449,6 +1489,130 @@ impl SettingsModalView {
                                     ))
                                     .child(t(lang, "Sao lưu & Xem lại", "Backup & Viewer"))
                             }),
+                    )
+            })
+            .child({
+                let st_sync_contacts = self.store.clone();
+                let st_sync_open = self.store.clone();
+                let (c_syncing, c_sum) = {
+                    let s = self.store.read(cx);
+                    (s.contacts_syncing, s.contacts_sync_summary.clone())
+                };
+                div()
+                    .w_full()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .rounded(px(11.0))
+                    .bg(pal.surface2)
+                    .border_1()
+                    .border_color(pal.border)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(icon(IconKind::Sync, 16.0, pal.accent_fg))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(ui_px(12.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal.text)
+                                    .child(t(
+                                        lang,
+                                        "Đồng bộ với điện thoại",
+                                        "Sync with phone",
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .text_size(ui_px(11.0))
+                                    .text_color(pal.muted)
+                                    .truncate()
+                                    .child(if !c_sum.is_empty() {
+                                        c_sum
+                                    } else {
+                                        t(
+                                            lang,
+                                            "Chủ động kéo tin nhắn, bạn bè, tên gợi nhớ & nhóm",
+                                            "Sync messages, friends, aliases & groups on demand",
+                                        )
+                                        .to_string()
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.0))
+                            .flex_shrink_0()
+                            .child(
+                                div()
+                                    .id("set-sync-contacts")
+                                    .px(px(9.0))
+                                    .py(px(5.0))
+                                    .rounded(px(7.0))
+                                    .bg(pal.surface)
+                                    .border_1()
+                                    .border_color(pal.border)
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .text_size(ui_px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal.text2)
+                                    .when(!c_syncing, |el| {
+                                        el.cursor_pointer()
+                                            .hover(move |s| s.bg(pal.surface3))
+                                            .on_click(move |_, _, cx| {
+                                                cx.stop_propagation();
+                                                call_actions::sync_contacts_only_now(
+                                                    st_sync_contacts.clone(),
+                                                    cx,
+                                                );
+                                            })
+                                    })
+                                    .child(icon(IconKind::Users, 12.0, pal.accent_fg))
+                                    .child(if c_syncing {
+                                        t(lang, "Đang đồng bộ…", "Syncing…")
+                                    } else {
+                                        t(lang, "Danh bạ", "Contacts")
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("set-sync-open")
+                                    .px(px(9.0))
+                                    .py(px(5.0))
+                                    .rounded(px(7.0))
+                                    .bg(hexa(0x0b7cff, if pal.is_dark { 0.16 } else { 0.09 }))
+                                    .border_1()
+                                    .border_color(hexa(0x0b7cff, 0.26))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .text_size(ui_px(11.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal.accent_fg)
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(hexa(0x0b7cff, if pal.is_dark { 0.24 } else { 0.16 })))
+                                    .on_click(move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        st_sync_open.update(cx, |s, cx| {
+                                            s.settings_open = false;
+                                            s.sync_open = true;
+                                            cx.notify();
+                                        });
+                                        call_actions::sync_check(st_sync_open.clone(), cx);
+                                    })
+                                    .child(icon(IconKind::Sync, 12.0, pal.accent_fg))
+                                    .child(t(lang, "Tin nhắn", "Messages")),
+                            ),
                     )
             })
             .into_any_element()
@@ -1576,7 +1740,7 @@ impl SettingsModalView {
                             .flex_1()
                             .min_w_0()
                             .whitespace_normal()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(t(
                                 lang,
@@ -1619,7 +1783,7 @@ impl SettingsModalView {
                             .flex_1()
                             .min_w_0()
                             .whitespace_normal()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(if count > 0 { pal.green } else { pal.muted })
                             .child(status_text),
                     ),
@@ -1722,7 +1886,7 @@ impl SettingsModalView {
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.green)
                     .child(icon(IconKind::Check, 11.5, pal.green))
@@ -1739,7 +1903,7 @@ impl SettingsModalView {
                     .bg(pal.surface2)
                     .border_1()
                     .border_color(pal.border)
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.text2)
                     .cursor_pointer()
@@ -1809,7 +1973,7 @@ impl SettingsModalView {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(if is_selected {
                             FontWeight::SEMIBOLD
                         } else {
@@ -1904,7 +2068,7 @@ impl SettingsModalView {
                             ))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if sub == 0 { pal.accent_fg } else { pal.text2 })
                                     .child(t(lang, "Nhạc chuông", "Ringtones")),
@@ -1953,7 +2117,7 @@ impl SettingsModalView {
                             ))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if sub == 1 { pal.accent_fg } else { pal.text2 })
                                     .child(t(lang, "Thông báo", "Notifications")),
@@ -2008,7 +2172,7 @@ impl SettingsModalView {
                     .bg(pal.surface)
                     .border_1()
                     .border_color(pal.border)
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -2029,7 +2193,7 @@ impl SettingsModalView {
                     .items_center()
                     .justify_center()
                     .flex_shrink_0()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.muted)
                     .child(format!("{}", idx + 1));
@@ -2141,7 +2305,7 @@ impl SettingsModalView {
                                     .px(px(6.0))
                                     .py(px(4.0))
                                     .rounded(px(7.0))
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .text_color(pal.text)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(pal.surface2))
@@ -2221,7 +2385,7 @@ impl SettingsModalView {
                     .gap(px(8.0))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text2)
                             .child(head_label),
@@ -2235,7 +2399,7 @@ impl SettingsModalView {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.accent_fg)
                             .cursor_pointer()
@@ -2280,7 +2444,7 @@ impl SettingsModalView {
                             .rounded(px(8.0))
                             .bg(pal.accent)
                             .text_color(pal.accent_ink)
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when(count >= 5, |d| d.opacity(0.45))
                             .when(count < 5, |d| {
@@ -2474,7 +2638,7 @@ impl SettingsModalView {
                 .bg(pal.surface2)
                 .border_1()
                 .border_color(pal.border)
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.muted)
                 .whitespace_nowrap()
@@ -2488,7 +2652,7 @@ impl SettingsModalView {
                 .bg(pal.accent_soft)
                 .border_1()
                 .border_color(hexa(0x3f9bff, 0.30))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_fg)
                 .whitespace_nowrap()
@@ -2500,7 +2664,7 @@ impl SettingsModalView {
                 .py(px(7.0))
                 .rounded(px(9.0))
                 .bg(pal.accent_soft)
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_fg)
                 .whitespace_nowrap()
@@ -2529,7 +2693,7 @@ impl SettingsModalView {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .whitespace_nowrap()
                     .flex_shrink_0()
@@ -2554,7 +2718,7 @@ impl SettingsModalView {
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .flex_shrink_0()
@@ -2586,7 +2750,7 @@ impl SettingsModalView {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .whitespace_nowrap()
                     .flex_shrink_0()
@@ -2658,7 +2822,7 @@ impl SettingsModalView {
                                     .gap(px(6.0))
                                     .child(
                                         div()
-                                            .text_size(px(14.5))
+                                            .text_size(ui_px(14.5))
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(pal.text)
                                             .child("Zalo Rust"),
@@ -2693,7 +2857,7 @@ impl SettingsModalView {
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .text_color(status_color)
                                     .whitespace_normal()
                                     .child(status_text),
@@ -2776,7 +2940,7 @@ impl SettingsModalView {
                     div()
                         .flex_1()
                         .min_w(px(0.0))
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .whitespace_normal()
                         .child(preview_summary),
@@ -2790,7 +2954,7 @@ impl SettingsModalView {
                         .bg(pal.accent_soft)
                         .border_1()
                         .border_color(hexa(0x3f9bff, 0.28))
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.accent_fg)
                         .whitespace_nowrap()
@@ -2906,12 +3070,41 @@ impl SettingsModalView {
                     ),
                     cfg.auto_restart_after_update,
                     false,
-                    true,
+                    false,
                     pal,
                     move |v, window, cx| {
                         apply_shell_patch(
                             &st_restart,
                             json!({ "auto_restart_after_update": v }),
+                            Some(window),
+                            cx,
+                        );
+                    },
+                )
+            })
+            .child({
+                let st_autohide = self.store.clone();
+                grouped_toggle_row(
+                    "set-sys-autohide-profile",
+                    IconKind::EyeOff,
+                    t(
+                        lang,
+                        "Tự ẩn cửa sổ khi chuyển hồ sơ khác",
+                        "Auto-hide current window on profile switch",
+                    ),
+                    t(
+                        lang,
+                        "Khi bấm vào avatar tài khoản khác ở thanh trái, tự ẩn cửa sổ hiện tại xuống nền",
+                        "Automatically hide the current window when opening another profile from the rail",
+                    ),
+                    cfg.auto_hide_on_profile_switch,
+                    false,
+                    true,
+                    pal,
+                    move |v, window, cx| {
+                        apply_shell_patch(
+                            &st_autohide,
+                            json!({ "auto_hide_on_profile_switch": v }),
                             Some(window),
                             cx,
                         );
@@ -2982,14 +3175,14 @@ impl SettingsModalView {
                     .justify_center()
                     .gap(px(6.0))
                     .child(footer_link("set-sys-link-gh", "GitHub", updater::GITHUB_URL, pal))
-                    .child(div().text_size(px(11.0)).text_color(pal.faint).child("·"))
+                    .child(div().text_size(ui_px(11.0)).text_color(pal.faint).child("·"))
                     .child(footer_link(
                         "set-sys-link-rel",
                         t(lang, "Ghi chú phát hành", "Release notes"),
                         updater::RELEASES_URL,
                         pal,
                     ))
-                    .child(div().text_size(px(11.0)).text_color(pal.faint).child("·"))
+                    .child(div().text_size(ui_px(11.0)).text_color(pal.faint).child("·"))
                     .child(footer_link(
                         "set-sys-link-issues",
                         t(lang, "Báo lỗi", "Report issue"),
@@ -2999,7 +3192,7 @@ impl SettingsModalView {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .text_color(pal.faint)
                     .text_center()
                     .child(t(
@@ -3088,7 +3281,7 @@ impl SettingsModalView {
                     .child(icon(IconKind::Sparkles, 16.0, pal.accent_fg))
                     .child(
                         div()
-                            .text_size(px(14.5))
+                            .text_size(ui_px(14.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(pal.text)
                             .child(t(lang, "Nhật ký phiên bản (Release Notes)", "Release Notes")),
@@ -3120,7 +3313,7 @@ impl SettingsModalView {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .cursor_pointer()
                             .hover(move |s| s.bg(pal.surface3))
@@ -3179,7 +3372,7 @@ impl SettingsModalView {
                             } else {
                                 pal.border
                             })
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if self.release_diff_only {
                                 pal.accent_fg
@@ -3215,7 +3408,7 @@ impl SettingsModalView {
                             } else {
                                 pal.border
                             })
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if !self.release_diff_only {
                                 pal.accent_fg
@@ -3237,7 +3430,7 @@ impl SettingsModalView {
                     .flex()
                     .items_center()
                     .gap(px(4.0))
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal.accent_fg)
                     .cursor_pointer()
@@ -3260,7 +3453,7 @@ impl SettingsModalView {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(13.0))
+                    .text_size(ui_px(13.0))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -3278,7 +3471,7 @@ impl SettingsModalView {
                         .bg(hexa(0xf05d67, if pal.is_dark { 0.14 } else { 0.08 }))
                         .border_1()
                         .border_color(hexa(0xf05d67, 0.35))
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .text_color(pal.danger)
                         .whitespace_normal()
                         .child(err.to_string()),
@@ -3301,7 +3494,7 @@ impl SettingsModalView {
                             .flex()
                             .items_center()
                             .gap(px(8.0))
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.green)
                             .child(format!(
@@ -3342,7 +3535,7 @@ impl SettingsModalView {
                             } else {
                                 pal.border
                             })
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(if all_sel { pal.accent_fg } else { pal.text2 })
                             .cursor_pointer()
@@ -3373,7 +3566,7 @@ impl SettingsModalView {
                                 } else {
                                     pal.border
                                 })
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(if sel { pal.accent_fg } else { pal.text2 })
                                 .cursor_pointer()
@@ -3440,7 +3633,7 @@ impl SettingsModalView {
                                         .gap(px(6.0))
                                         .child(
                                             div()
-                                                .text_size(px(13.5))
+                                                .text_size(ui_px(13.5))
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(pal.text)
                                                 .child(rel.title.clone()),
@@ -3472,7 +3665,7 @@ impl SettingsModalView {
                                         .when(!date_str.is_empty(), |el| {
                                             el.child(
                                                 div()
-                                                    .text_size(px(11.0))
+                                                    .text_size(ui_px(11.0))
                                                     .text_color(pal.muted)
                                                     .child(date_str),
                                             )
@@ -3483,7 +3676,7 @@ impl SettingsModalView {
                                                     "rn-ext-{}",
                                                     rel.tag
                                                 ))))
-                                                .text_size(px(11.0))
+                                                .text_size(ui_px(11.0))
                                                 .text_color(pal.accent_fg)
                                                 .cursor_pointer()
                                                 .hover(move |s| s.underline())
@@ -3653,7 +3846,7 @@ impl Render for SettingsModalView {
                     .child(header_logo)
                     .child(
                         div()
-                            .text_size(px(15.5))
+                            .text_size(ui_px(15.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(pal.text)
                             .child(t(lang, "Thiết lập Zalo Rust", "Zalo Rust Settings")),
@@ -3737,7 +3930,7 @@ impl Render for SettingsModalView {
                 .items_center()
                 .justify_center()
                 .gap(px(5.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(if is_active {
                     FontWeight::SEMIBOLD
                 } else {
@@ -3785,8 +3978,16 @@ impl Render for SettingsModalView {
             return self.render_release_notes_preview(lang, &update_state, modal_h, pal, cx);
         }
 
+        let vp_w = f32::from(window.viewport_size().width);
+        let modal_w = if vp_w > 100.0 {
+            (600.0 * (1.0 + (ui_font_scale() - 1.0).max(0.0) * 0.40))
+                .round()
+                .min((vp_w - 32.0).max(360.0))
+        } else {
+            600.0
+        };
         let card = div()
-            .w(px(580.0))
+            .w(px(modal_w))
             .h(px(modal_h))
             .max_h(px(780.0))
             .rounded(px(16.0))
@@ -3854,7 +4055,7 @@ fn sync_step_chip(label: &'static str, done: bool, active: bool, pal: Palette) -
         .flex()
         .items_center()
         .justify_center()
-        .text_size(px(11.5))
+        .text_size(ui_px(11.5))
         .font_weight(if done || active {
             FontWeight::SEMIBOLD
         } else {
@@ -3872,7 +4073,7 @@ pub fn render_sync_modal(
     _window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let (is_open, lang, pal, sync_msg, prog) = {
+    let (is_open, lang, pal, sync_msg, prog, contacts_syncing, contacts_summary) = {
         let s = store.read(cx);
         (
             s.sync_open,
@@ -3880,6 +4081,8 @@ pub fn render_sync_modal(
             palette(&s.shell_settings.theme),
             s.sync_msg.clone(),
             s.sync_progress.clone(),
+            s.contacts_syncing,
+            s.contacts_sync_summary.clone(),
         )
     };
     if !is_open {
@@ -3946,15 +4149,38 @@ pub fn render_sync_modal(
         .gap(px(12.0))
         .child(
             div()
-                .text_size(px(12.5))
-                .line_height(px(18.0))
+                .text_size(ui_px(12.5))
+                .line_height(ui_px(18.0))
                 .text_color(pal.muted)
                 .child(t(
                     lang,
-                    "Mở Zalo trên điện thoại và bấm Đồng ý khi được hỏi. Toàn bộ dữ liệu sẽ đồng bộ liên tục trong một phiên duy nhất.",
-                    "Open Zalo on your phone and tap Confirm when prompted. All data will sync continuously in a single session.",
+                    "Mở Zalo trên điện thoại và bấm Đồng ý khi được hỏi để kéo lịch sử tin nhắn, đồng thời làm mới toàn bộ danh bạ, tên gợi nhớ & nhóm.",
+                    "Open Zalo on your phone and tap Confirm when prompted to sync messages, and refresh contacts, aliases & groups.",
                 )),
-        );
+        )
+        .when(!contacts_summary.is_empty(), |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(6.0))
+                    .rounded(px(8.0))
+                    .bg(hexa(0x22c55e, if pal.is_dark { 0.12 } else { 0.08 }))
+                    .border_1()
+                    .border_color(hexa(0x22c55e, 0.25))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .text_size(ui_px(11.5))
+                    .text_color(pal.green)
+                    .child(icon(IconKind::Users, 13.0, pal.green))
+                    .child(if lang.is_en() {
+                        format!("Contacts: {contacts_summary}")
+                    } else {
+                        format!("Danh bạ: {contacts_summary}")
+                    }),
+            )
+        });
 
     if show_bar {
         body = body.child(
@@ -4017,14 +4243,14 @@ pub fn render_sync_modal(
                         .gap(px(8.0))
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(format!("{}%", prog.percent)),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(pal.muted)
                                 .child(progress_meta),
                         ),
@@ -4039,7 +4265,7 @@ pub fn render_sync_modal(
             .py(px(8.0))
             .rounded(px(8.0))
             .bg(pal.surface3)
-            .text_size(px(11.5))
+            .text_size(ui_px(11.5))
             .text_color(pal.text)
             .child(status_display),
     );
@@ -4054,7 +4280,7 @@ pub fn render_sync_modal(
                 .bg(hexa(0xf05d67, if pal.is_dark { 0.14 } else { 0.10 }))
                 .border_1()
                 .border_color(hexa(0xf05d67, 0.35))
-                .text_size(px(11.5))
+                .text_size(ui_px(11.5))
                 .text_color(pal.danger)
                 .child(err),
         );
@@ -4067,7 +4293,7 @@ pub fn render_sync_modal(
             .rounded(px(9.0))
             .bg(pal.accent)
             .text_color(pal.accent_ink)
-            .text_size(px(12.5))
+            .text_size(ui_px(12.5))
             .font_weight(FontWeight::MEDIUM)
             .opacity(0.65)
             .child(t(lang, "Đang đồng bộ…", "Syncing…"))
@@ -4127,9 +4353,25 @@ pub fn render_sync_modal(
         },
     );
 
+    let st_contacts = store.clone();
+    let contacts_btn = action_btn(
+        "sync-contacts-only",
+        if contacts_syncing {
+            t(lang, "Đang đồng bộ danh bạ…", "Syncing contacts…")
+        } else {
+            t(lang, "Đồng bộ danh bạ", "Sync contacts")
+        },
+        false,
+        false,
+        pal,
+        move |_, cx| {
+            call_actions::sync_contacts_only_now(st_contacts.clone(), cx);
+        },
+    );
+
     let card = div()
-        .w(px(460.0))
-        .max_w(px(500.0))
+        .w(px(500.0))
+        .max_w(px(540.0))
         .rounded(px(14.0))
         .bg(pal.glass)
         .border_1()
@@ -4139,7 +4381,7 @@ pub fn render_sync_modal(
         .flex()
         .flex_col()
         .child(modal_header(
-            t(lang, "Đồng bộ tin nhắn", "Sync messages"),
+            t(lang, "Đồng bộ tin nhắn & danh bạ", "Sync messages & contacts"),
             pal,
             move |_, cx| {
                 st_close_hd.update(cx, |s, cx| {
@@ -4157,10 +4399,12 @@ pub fn render_sync_modal(
                 .border_t_1()
                 .border_color(pal.border)
                 .flex()
+                .flex_wrap()
                 .items_center()
                 .justify_end()
                 .gap(px(8.0))
                 .child(primary_btn)
+                .child(contacts_btn)
                 .child(secondary_btn)
                 .child(close_btn),
         );

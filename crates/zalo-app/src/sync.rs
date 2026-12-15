@@ -528,6 +528,7 @@ fn complete_synced_so_far(core: &AppCore, reason: &str) {
         return;
     }
     core.db.set_setting("initial_sync_done", "1");
+    core.db.set_setting("initial_sync_pending", "0");
     let core_res = core.clone();
     tokio::spawn(async move {
         if !core_res.check_session_guard(&guard) {
@@ -1063,6 +1064,7 @@ pub async fn cancel(core: &AppCore) -> Result<(), String> {
     if core.db.setting("initial_sync_done").is_none() {
         core.db.set_setting("initial_sync_done", "skipped");
     }
+    core.db.set_setting("initial_sync_pending", "0");
     let mgr = core.sync.clone();
     let (sids, running) = {
         let mut st = mgr.lock()?;
@@ -2560,6 +2562,7 @@ async fn start_message_pipeline(core: &Arc<AppCore>, mgr: &Arc<SyncManager>) -> 
         }
         if core.check_session_guard(&guard) {
             core.db.set_setting("initial_sync_done", "1");
+    core.db.set_setting("initial_sync_pending", "0");
             core.db.run_pragma_optimize();
             core.db.shrink_memory();
         }
@@ -2919,6 +2922,7 @@ async fn on_message_session_finished(
             return Ok(());
         }
         core.db.set_setting("initial_sync_done", "1");
+    core.db.set_setting("initial_sync_pending", "0");
         let core_res = core.clone();
         tokio::spawn(async move {
             if !core_res.check_session_guard(&guard) {

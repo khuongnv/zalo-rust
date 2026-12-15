@@ -172,6 +172,14 @@ pub struct AppStore {
     pub zalopc_import_running: bool,
     pub accounts_modal_open: bool,
     pub active_profile_label: String,
+    /// Danh sách hồ sơ + trạng thái đang chạy/ẩn & badge chưa đọc hiển thị trên thanh trái (`main-rail`).
+    pub rail_profiles: Vec<api::ProfileStatus>,
+    /// Trạng thái cửa sổ chính đang hiển thị (`false` khi ẩn xuống khay hệ thống / nền).
+    pub main_window_visible: bool,
+    /// Đang đồng bộ danh bạ/nhóm từ điện thoại/máy chủ.
+    pub contacts_syncing: bool,
+    /// Tóm tắt kết quả đồng bộ danh bạ gần nhất.
+    pub contacts_sync_summary: String,
     /// Mở modal Quản lý tương tác (`Some(0)` = Bạn bè, `Some(1)` = Nhóm).
     pub contact_manager_open: Option<usize>,
     pub sync_msg: String,
@@ -411,6 +419,10 @@ impl AppStore {
             zalopc_import_running: false,
             accounts_modal_open: false,
             active_profile_label: String::new(),
+            rail_profiles: Vec::new(),
+            main_window_visible: true,
+            contacts_syncing: false,
+            contacts_sync_summary: String::new(),
             contact_manager_open: None,
             sync_msg: String::new(),
             sync_progress: SyncProgress::default(),
@@ -833,7 +845,17 @@ impl AppStore {
     }
 
     pub fn sync_unread_badge(&self) {
-        system::SystemManager::set_unread(self.unread_total());
+        let total = self.unread_total();
+        system::SystemManager::set_unread(total);
+        let notif_cnt = self.unread_notifications_count() as u64;
+        let visible = self.main_window_visible;
+        let unread_u64 = total.max(0) as u64;
+        crate::app::spawn_bg(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                api::update_current_profile_runtime_badge(unread_u64, notif_cnt, visible);
+            })
+            .await;
+        });
     }
 
     pub fn downloaded_packs(&self) -> Vec<api::StickerPack> {

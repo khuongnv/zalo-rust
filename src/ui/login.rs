@@ -21,7 +21,7 @@ use crate::i18n::{Lang, t};
 use crate::system::SystemManager;
 use crate::ui::common::{action_btn, render_avatar};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{hex, hexa, palette};
+use crate::ui::theme::{hex, hexa, palette, ui_px};
 
 fn decode_qr_image(
     store: &Entity<AppStore>,
@@ -118,7 +118,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
         .bg(pal.surface2)
         .border_1()
         .border_color(pal.border)
-        .text_size(px(11.5))
+        .text_size(ui_px(11.5))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(pal.text2)
         .cursor_pointer()
@@ -151,14 +151,14 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                         .gap(px(1.0))
                         .child(
                             div()
-                                .text_size(px(19.0))
+                                .text_size(ui_px(19.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(pal.text)
                                 .child("Zalo Rust"),
                         )
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(pal.muted)
                                 .child({
                                     let pid = crate::api::active_profile_id();
@@ -240,7 +240,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                             .flex_col()
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .truncate()
@@ -248,7 +248,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.green)
                                     .child(t(
                                         lang,
@@ -300,7 +300,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
             )
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .text_center()
                     .child(placeholder_text),
@@ -345,7 +345,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
         } else {
             pal.border
         })
-        .text_size(px(12.5))
+        .text_size(ui_px(12.5))
         .text_color(if qr_err { pal.danger } else { pal.text2 })
         .text_center()
         .child(status_text);
@@ -368,7 +368,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                 .bg(pal.surface2)
                 .border_1()
                 .border_color(pal.border)
-                .text_size(px(13.0))
+                .text_size(ui_px(13.0))
                 .text_color(pal.faint)
                 .opacity(0.6)
                 .child(t(lang, "Huỷ", "Cancel"))
@@ -406,7 +406,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
             .py(px(8.0))
             .rounded(px(9.0))
             .bg(pal.accent)
-            .text_size(px(13.0))
+            .text_size(ui_px(13.0))
             .font_weight(FontWeight::MEDIUM)
             .text_color(pal.accent_ink)
             .opacity(0.7)
@@ -432,8 +432,8 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
         .pt(px(8.0))
         .border_t_1()
         .border_color(pal.border)
-        .text_size(px(11.5))
-        .line_height(px(17.0))
+        .text_size(ui_px(11.5))
+        .line_height(ui_px(17.0))
         .text_color(pal.muted)
         .text_center()
         .child(t(
@@ -499,7 +499,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                                 .flex()
                                 .items_center()
                                 .gap(px(5.0))
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(pal.text2)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(pal.surface3))
@@ -525,7 +525,7 @@ pub fn render_login(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App
                                 .flex()
                                 .items_center()
                                 .gap(px(5.0))
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(pal.text2)
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(pal.surface3))

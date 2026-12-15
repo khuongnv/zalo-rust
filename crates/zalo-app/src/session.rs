@@ -431,6 +431,7 @@ impl AppCore {
                 let core_arc = Arc::new(self.clone());
                 crate::live::start(core_arc.clone());
                 if auto_sync {
+                    self.db.set_setting("initial_sync_pending", "1");
                     // Luôn truyền `syncType = 0` trong yêu cầu khởi tạo phiên đồng bộ kể cả khi
                     // đồng bộ tự động sau QR với `tempKey = dkey` (`status = 5 BypassConfirmed`).
                     crate::sync::spawn_initial_sync(
@@ -574,6 +575,11 @@ impl AppCore {
         // tự phát `session-expired` đưa UI về QR.
         let core_arc = Arc::new(self.clone());
         crate::live::start(Arc::clone(&core_arc));
+        if self.db.setting("initial_sync_pending").as_deref() == Some("1")
+            && self.db.setting("initial_sync_done").is_none()
+        {
+            self.emit("sync-pending-reminder", json!({ "uid": sess.uid }));
+        }
         tokio::spawn(async move {
             if matches!(core_arc.validate_session().await, Some(false)) {
                 core_arc.force_logout();
@@ -629,23 +635,90 @@ impl AppCore {
         }
     }
 
-    /// Xoá phiên khi server báo hết hạn; emit `session-expired`.
+    /// Nhận diện lỗi xác thực từ thông báo lỗi/HTTP của máy chủ Zalo (`error_code == 600` hoặc HTTP 401/403).
+    pub fn is_auth_invalidated_error_msg(err_msg: &str) -> bool {
+        let lower = err_msg.to_ascii_lowercase();
+        if lower.contains("http 401")
+            || lower.contains("http 403")
+            || lower.contains("(600)")
+            || lower.contains("code=600")
+            || lower.contains("code 600")
+            || lower.contains("error_code: 600")
+            || lower.contains("error 600")
+        {
+            return true;
+        }
+        false
+    }
+
+    /// Nếu lời gọi API trả về lỗi xác thực (hoặc server đẩy đăng xuất) khi vẫn còn phiên RAM,
+    /// xác thực nhanh với máy chủ hoặc kích hoạt `force_logout()` ngay để không treo ở màn hình chat.
+    pub fn check_auth_error_async(&self, err_msg: &str) {
+        if !Self::is_auth_invalidated_error_msg(err_msg) || self.current_uid().is_none() {
+            return;
+        }
+        let lower = err_msg.to_ascii_lowercase();
+        if lower.contains("(600)") || lower.contains("code=600") || lower.contains("code 600") || lower.contains("http 401") {
+            self.force_logout();
+            return;
+        }
+        let core_arc = Arc::new(self.clone());
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                if matches!(core_arc.validate_session().await, Some(false)) {
+                    core_arc.force_logout();
+                }
+            });
+        }
+    }
+
+    /// Xoá phiên khi server báo hết hạn; idempotent, chỉ phát `session-expired` 1 lần mỗi phiên.
     pub(crate) fn force_logout(&self) {
+        // Kiểm tra & xoá uid/secret nguyên tử ngay từ đầu để tránh phát trùng `session-expired`
+        // khi nhiều luồng WS / HTTP đồng thời phát hiện phiên bị đẩy đăng xuất.
+        let had_active_session = Self::lock(&self.ctx)
+            .map(|mut c| {
+                let had = c
+                    .uid
+                    .as_deref()
+                    .is_some_and(|s| !s.trim().is_empty())
+                    || c.secret_key
+                        .as_deref()
+                        .is_some_and(|s| !s.trim().is_empty());
+                c.uid = None;
+                c.secret_key = None;
+                had
+            })
+            .unwrap_or(false);
+        let sess_file = session_path(&self.data_dir);
+        let had_session_file = sess_file.exists();
+        if !had_active_session && !had_session_file {
+            return;
+        }
+
         self.bump_session_gen();
         self.set_cancel(true);
         let _ = self.call.hangup();
         crate::group_engine::force_stop(self);
         crate::sync::reset_state(self);
         self.stop_live();
+        self.next_qr_generation();
+        self.reset_account_caches();
         let _ = self.clear_session_state();
         let _ = self.db.switch_to_empty();
-        if let Err(e) = std::fs::remove_file(session_path(&self.data_dir)) {
+        if let Err(e) = std::fs::remove_file(&sess_file) {
             if e.kind() != std::io::ErrorKind::NotFound {
                 eprintln!("[session] không xoá được session.json: {e}");
             }
         }
         clear_legacy_secret();
-        self.emit("session-expired", json!({}));
+        if let Ok(base) = crate::base_data_dir() {
+            let pid = crate::profiles::active_profile_id();
+            if crate::profiles::profile_data_dir(&base, pid) == self.data_dir {
+                crate::profiles::clear_profile_session_meta(&base, pid);
+            }
+        }
+        self.emit("session-expired", json!({ "reason": "remote_or_expired" }));
     }
 
     /// Đăng xuất. `wipe=true` xoá luôn toàn bộ DB, tệp (`files/`), ảnh đệm (`thumbs/`) và log của tài khoản hiện tại trên máy.
@@ -862,6 +935,55 @@ mod tests {
             acct_b.join("files").join("keep.txt").is_file(),
             "không được đụng tới dữ liệu của tài khoản khác"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auth_invalidated_error_detection_and_idempotent_force_logout() {
+        assert!(AppCore::is_auth_invalidated_error_msg("pc api /foo (600)"));
+        assert!(AppCore::is_auth_invalidated_error_msg("HTTP 401 Unauthorized"));
+        assert!(AppCore::is_auth_invalidated_error_msg("HTTP 403 Forbidden"));
+        assert!(!AppCore::is_auth_invalidated_error_msg("network timeout"));
+
+        let dir = std::env::temp_dir().join(format!(
+            "zalo-app-force-logout-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let core = AppCore::new(dir.clone(), tx).expect("AppCore::new");
+        {
+            let mut ctx = AppCore::lock(&core.ctx).unwrap();
+            ctx.uid = Some("12345".into());
+            ctx.secret_key = Some("sec".into());
+        }
+        write_session(
+            &dir,
+            &SessionFile {
+                uid: "12345".into(),
+                secret_key: Some("sec".into()),
+                cookies: "k=v".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        core.force_logout();
+        core.force_logout();
+
+        let (ev, _) = rx.try_recv().expect("lần 1 phải emit session-expired");
+        assert_eq!(ev, "session-expired");
+        assert!(
+            rx.try_recv().is_err(),
+            "lần 2 gọi force_logout liên tiếp không được emit trùng"
+        );
+        assert!(core.current_uid().is_none());
+        assert!(!session_path(&dir).exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

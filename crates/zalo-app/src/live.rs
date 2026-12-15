@@ -37,7 +37,7 @@ const WS_DEAD_TIMEOUT_SECS: u64 = 75;
 /// Bước nhảy đồng hồ thực (`SystemTime`) vượt quá `CLOCK_MONOTONIC` > 15s = máy vừa thức dậy từ Linux S3 sleep.
 const SLEEP_WAKE_JUMP_SECS: u64 = 15;
 /// Số lần kết nối/handshake WS thất bại liên tiếp trước khi gọi `validate_session()` kiểm tra cookie hết hạn (401/403/600).
-const MAX_CONSECUTIVE_WS_FAILURES_BEFORE_VALIDATE: u32 = 3;
+const MAX_CONSECUTIVE_WS_FAILURES_BEFORE_VALIDATE: u32 = 2;
 /// Mã lỗi phiên hết hạn (giống API HTTP; WS event cũng có `error_code` top-level).
 const SESSION_EXPIRED_CODE: i64 = 600;
 
@@ -394,9 +394,12 @@ fn mark_reaction_action_seen(action_id: &str) -> bool {
     set.insert(action_id.to_string())
 }
 
-/// Chỉ coi là hết hạn khi WS trả đúng mã 600 (không đoán từ lỗi mạng/đóng socket).
+/// Coi là hết hạn / bị đẩy đăng xuất khi WS trả `error_code == 600` (top-level hoặc `/data/error_code`)
+/// hoặc khung đẩy ngắt phiên `cmd == 3000` (đăng nhập từ thiết bị khác / thu hồi phiên).
 fn is_session_expired(v: &Value) -> bool {
     v.get("error_code").and_then(|x| x.as_i64()) == Some(SESSION_EXPIRED_CODE)
+        || v.pointer("/data/error_code").and_then(|x| x.as_i64()) == Some(SESSION_EXPIRED_CODE)
+        || v.get("cmd").and_then(|x| x.as_i64()) == Some(3000)
 }
 
 /// Trạng thái phân trang của một queue WS (`qCmds`/`ctrl_qCmds`) khi server trả `more: 1`.
@@ -1950,6 +1953,8 @@ mod tests {
     #[test]
     fn session_expired_only_on_code_600() {
         assert!(is_session_expired(&json!({"error_code": 600})));
+        assert!(is_session_expired(&json!({"data": {"error_code": 600}})));
+        assert!(is_session_expired(&json!({"cmd": 3000, "data": {}})));
         assert!(!is_session_expired(&json!({"error_code": 0})));
         assert!(!is_session_expired(&json!({"error_code": "600"})));
         assert!(!is_session_expired(&json!({"data": {}})));

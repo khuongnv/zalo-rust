@@ -4716,15 +4716,17 @@ impl AppCore {
             {
                 Ok(v) => v,
                 Err(e) if page == 1 => {
+                    let msg = e.to_string();
+                    self.check_auth_error_async(&msg);
                     // Dự phòng cache cũ nếu máy chủ tạm bận (429/timeout) để UI không bị vỡ trắng.
-                    if self.check_session_guard(&guard) {
+                    if !Self::is_auth_invalidated_error_msg(&msg) && self.check_session_guard(&guard) {
                         if let Ok(g) = self.friends_raw_cache.lock() {
                             if let Some((_, stale)) = g.as_ref() {
                                 return Ok(stale.clone());
                             }
                         }
                     }
-                    return Err(e.to_string());
+                    return Err(msg);
                 }
                 Err(_) => break,
             };
@@ -5664,6 +5666,69 @@ impl AppCore {
             .await;
         }
         Ok(out)
+    }
+
+    /// Chủ động đồng bộ toàn bộ danh bạ (bạn bè, tên gợi nhớ, nhóm, lời mời kết bạn)
+    /// từ máy chủ/điện thoại (bỏ qua cache TTL 30s), lưu tên vào DB và phát `contacts-synced`.
+    pub async fn sync_contacts_and_groups(&self) -> Result<Value, String> {
+        let guard = self.session_guard();
+        let (friends_res, aliases_res, inc_res, sent_res, threads_res) = tokio::join!(
+            self.friends_list_refresh(true),
+            self.get_aliases(),
+            self.friend_requests_incoming(),
+            self.friend_requests_sent(),
+            self.threads(),
+        );
+        if !self.check_session_guard(&guard) {
+            return Err("phiên đã thay đổi".into());
+        }
+        let friends = match friends_res {
+            Ok(list) => list,
+            Err(e) => {
+                self.check_auth_error_async(&e);
+                return Err(e);
+            }
+        };
+        let aliases = aliases_res.unwrap_or_default();
+        if !aliases.is_empty() {
+            let db_al = self.db.clone();
+            let core_chk = self.clone();
+            let guard_chk = guard.clone();
+            let ops: Vec<FriendDbEntry> = aliases
+                .iter()
+                .map(|(uid, alias)| FriendDbEntry {
+                    uid: uid.clone(),
+                    name: alias.clone(),
+                    avatar: String::new(),
+                    mode: FriendConvMode::ExistingUser,
+                })
+                .collect();
+            let _ = tokio::task::spawn_blocking(move || {
+                if core_chk.check_session_guard(&guard_chk) {
+                    batch_persist_friend_identities(&db_al, None, &ops);
+                }
+            })
+            .await;
+        }
+        let groups_count = threads_res
+            .as_ref()
+            .map(|list| {
+                list.iter()
+                    .filter(|t| t.get("group").and_then(Value::as_bool) == Some(true))
+                    .count()
+            })
+            .unwrap_or(0);
+        let incoming_count = inc_res.as_ref().map(Vec::len).unwrap_or(0);
+        let sent_count = sent_res.as_ref().map(Vec::len).unwrap_or(0);
+        let summary = json!({
+            "friends_count": friends.len(),
+            "groups_count": groups_count,
+            "aliases_count": aliases.len(),
+            "incoming_count": incoming_count,
+            "sent_count": sent_count,
+        });
+        self.emit("contacts-synced", summary.clone());
+        Ok(summary)
     }
 
     /// Lời mời kết bạn ĐÃ NHẬN (và gợi ý kết bạn) từ `GET /api/friend/recommendsv2/list`.

@@ -20,7 +20,7 @@ use crate::app::{media_cache, spawn_bg, AppStore};
 use crate::i18n::{Lang, t};
 use crate::ui::icons::{IconKind, icon};
 use crate::ui::storage_modal::{StorageModalView, checkbox_box, fmt_bytes_nonempty};
-use crate::ui::theme::{Palette, hex, hexa};
+use crate::ui::theme::{Palette, hex, hexa, ui_px};
 
 pub struct ZaloPcImportPanelState {
     store: Entity<AppStore>,
@@ -407,7 +407,7 @@ impl ZaloPcImportPanelState {
                     .child(icon(IconKind::Info, 14.0, pal.accent))
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(ui_px(12.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text)
                             .child(t(
@@ -419,7 +419,7 @@ impl ZaloPcImportPanelState {
             )
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(pal.text2)
                     .child(t(
                         lang,
@@ -429,7 +429,7 @@ impl ZaloPcImportPanelState {
             )
             .child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(pal.muted)
                     .child(if has_encrypted_store {
                         t(
@@ -458,7 +458,7 @@ impl ZaloPcImportPanelState {
             .gap(px(8.0))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.text)
                     .child(t(
@@ -498,7 +498,7 @@ impl ZaloPcImportPanelState {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.text)
                             .when(!busy, |el| {
@@ -524,7 +524,7 @@ impl ZaloPcImportPanelState {
                             .flex()
                             .items_center()
                             .gap(px(5.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if busy { pal.muted } else { hex(0xffffff) })
                             .when(!busy, |el| {
@@ -565,7 +565,7 @@ impl ZaloPcImportPanelState {
                         .bg(pal.surface)
                         .border_1()
                         .border_color(pal.border)
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .text_color(pal.accent_fg)
                         .cursor_pointer()
                         .hover(move |s| s.bg(pal.surface3))
@@ -592,7 +592,7 @@ impl ZaloPcImportPanelState {
         if !self.scan_err.is_empty() {
             source_card = source_card.child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(pal.danger)
                     .child(self.scan_err.clone()),
             );
@@ -621,7 +621,7 @@ impl ZaloPcImportPanelState {
                         .justify_between()
                         .child(
                             div()
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(if lang.is_en() {
@@ -640,7 +640,7 @@ impl ZaloPcImportPanelState {
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.muted)
                                 .child(if lang.is_en() {
                                     format!(
@@ -660,7 +660,7 @@ impl ZaloPcImportPanelState {
                         .flex()
                         .flex_wrap()
                         .gap(px(8.0))
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .child(
                             div()
                                 .px(px(8.0))
@@ -706,7 +706,7 @@ impl ZaloPcImportPanelState {
                 .when(!samples_line.is_empty(), |el| {
                     el.child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(ui_px(10.5))
                             .text_color(pal.faint)
                             .truncate()
                             .child(samples_line),
@@ -735,7 +735,7 @@ impl ZaloPcImportPanelState {
                     });
                 })
                 .child(checkbox_box(checked, pal))
-                .child(div().text_size(px(12.0)).text_color(pal.text).child(label))
+                .child(div().text_size(ui_px(12.0)).text_color(pal.text).child(label))
         };
 
         let options_card = div()
@@ -750,7 +750,7 @@ impl ZaloPcImportPanelState {
             .gap(px(9.0))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.text)
                     .child(t(lang, "2. Tuỳ chọn nhập dữ liệu", "2. Import options")),
@@ -818,7 +818,7 @@ impl ZaloPcImportPanelState {
                 div()
                     .flex_1()
                     .min_w(px(0.0))
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(if !self.import_err.is_empty() {
                         pal.danger
                     } else {
@@ -869,7 +869,7 @@ impl ZaloPcImportPanelState {
                     .py(px(7.5))
                     .rounded(px(9.0))
                     .bg(pal.danger)
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(hex(0xffffff))
                     .cursor_pointer()
@@ -893,7 +893,7 @@ impl ZaloPcImportPanelState {
                     .flex()
                     .items_center()
                     .gap(px(6.0))
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if self.scanning { pal.muted } else { hex(0xffffff) })
                     .when(!self.scanning, |el| {

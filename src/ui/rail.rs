@@ -21,7 +21,7 @@ use crate::app::{AppEvent, AppStore, chat_actions, social_actions};
 use crate::i18n::{Lang, t};
 use crate::ui::common::{count_badge, render_avatar};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, palette, scaled_ui_px};
 
 /// 4 tab thanh điều hướng trái: Tin nhắn · Bạn bè · Thông báo · Thùng rác.
 #[allow(dead_code)]
@@ -173,10 +173,10 @@ fn rail_nav_btn(
                     .right(px(2.0))
                     .child(
                         count_badge(label, badge_bg, badge_fg, false)
-                            .h(px(15.0))
-                            .min_w(px(15.0))
-                            .text_size(px(9.0))
-                            .line_height(px(9.0)),
+                            .h(px(scaled_ui_px(15.0).clamp(14.0, 19.0)))
+                            .min_w(px(scaled_ui_px(15.0).clamp(14.0, 19.0)))
+                            .text_size(px(scaled_ui_px(9.0).clamp(9.0, 11.5)))
+                            .line_height(px(scaled_ui_px(9.0).clamp(9.0, 11.5))),
                     ),
             );
         } else {
@@ -213,6 +213,7 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
         has_update_notice,
         update_ready,
         update_version,
+        rail_profiles,
     ) = {
         let s = store.read(cx);
         let pal = palette(&s.shell_settings.theme);
@@ -246,6 +247,7 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
             has_update_notice,
             update_ready,
             update_version,
+            s.rail_profiles.clone(),
         )
     };
 
@@ -575,6 +577,178 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
         );
     }
 
+    // Danh sách các profile khác hiển thị trực tiếp trên thanh trái (avatar + chấm trạng thái + số thông báo chưa đọc).
+    let other_profiles: Vec<api::ProfileStatus> = rail_profiles
+        .into_iter()
+        .filter(|p| !p.is_current)
+        .collect();
+    let mut profile_strip = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(6.0));
+    for (idx, pst) in other_profiles.iter().enumerate() {
+        let pid = pst.entry.id.clone();
+        let disp_name = if !pst.entry.display_name.trim().is_empty() {
+            pst.entry.display_name.clone()
+        } else {
+            pst.entry.label.clone()
+        };
+        let lbl = pst.entry.label.clone();
+        let badge_total = (pst.unread_count.saturating_add(pst.notif_count)) as i64;
+        let state_label = if pst.running && pst.window_visible {
+            t(lang, "Đang mở", "Open")
+        } else if pst.running {
+            t(lang, "Đang ẩn", "Hidden")
+        } else {
+            t(lang, "Đã đóng", "Closed")
+        };
+        let tip: SharedString = if badge_total > 0 {
+            if lang.is_en() {
+                format!("{disp_name} ({lbl}) · {state_label} · {badge_total} unread — Click to open").into()
+            } else {
+                format!("{disp_name} ({lbl}) · {state_label} · {badge_total} thông báo mới — Bấm để mở cửa sổ").into()
+            }
+        } else if lang.is_en() {
+            format!("{disp_name} ({lbl}) · {state_label} — Click to open").into()
+        } else {
+            format!("{disp_name} ({lbl}) · {state_label} — Bấm để mở cửa sổ").into()
+        };
+        let dot_color = if pst.running && pst.window_visible {
+            hex(0x22c55e)
+        } else if pst.running {
+            hex(0xf59e0b)
+        } else if pal.is_dark {
+            hex(0x64748b)
+        } else {
+            hexa(0xffffff, 0.45)
+        };
+        let st_sw = store.clone();
+        let mut pbtn = div()
+            .id(gpui::ElementId::Name(SharedString::from(format!(
+                "rail-prof-{idx}"
+            ))))
+            .relative()
+            .size(px(38.0))
+            .rounded_full()
+            .border_1()
+            .border_color(if pst.running {
+                if pal.is_dark {
+                    hexa(0x3f9bff, 0.48)
+                } else {
+                    hexa(0xffffff, 0.55)
+                }
+            } else if pal.is_dark {
+                hexa(0xffffff, 0.14)
+            } else {
+                hexa(0xffffff, 0.22)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .flex_shrink_0()
+            .cursor_pointer()
+            .hover(move |s| s.bg(pal.rail_hover))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                crate::app::events::switch_profile_window(
+                    st_sw.clone(),
+                    pid.clone(),
+                    lbl.clone(),
+                    cx,
+                );
+            })
+            .child(render_avatar(
+                store,
+                &pst.entry.avatar_url,
+                &disp_name,
+                34.0,
+                false,
+                pal,
+                cx,
+            ))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(px(0.0))
+                    .right(px(0.0))
+                    .size(px(9.0))
+                    .rounded_full()
+                    .bg(dot_color)
+                    .border_2()
+                    .border_color(pal.rail),
+            );
+        if let Some(btext) = format_badge(badge_total) {
+            pbtn = pbtn.child(
+                div()
+                    .absolute()
+                    .top(px(-2.0))
+                    .right(px(-2.0))
+                    .child(
+                        count_badge(btext, pal.badge, hex(0xffffff), true)
+                            .border_1()
+                            .border_color(pal.rail),
+                    ),
+            );
+        }
+        profile_strip = profile_strip.child(pbtn);
+    }
+
+    // Nút ẩn nhanh cửa sổ hiện tại xuống nền (giữ WS & thông báo badge chạy ngầm).
+    let st_hide = store.clone();
+    let hide_tip: SharedString = t(
+        lang,
+        "Ẩn cửa sổ xuống nền (giữ thông báo)",
+        "Hide window to background",
+    )
+    .into();
+    let btn_hide_win = div()
+        .id("rail-btn-hide-win")
+        .relative()
+        .size(px(42.0))
+        .rounded(px(11.0))
+        .bg(if pal.is_dark {
+            hexa(0x0b7cff, 0.09)
+        } else {
+            hexa(0xffffff, 0.14)
+        })
+        .border_1()
+        .border_color(if pal.is_dark {
+            hexa(0x0b7cff, 0.18)
+        } else {
+            hexa(0xffffff, 0.24)
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .cursor_pointer()
+        .hover(move |s| {
+            s.bg(if pal.is_dark {
+                hexa(0x0b7cff, 0.22)
+            } else {
+                hexa(0xffffff, 0.22)
+            })
+        })
+        .tooltip(move |window, cx| Tooltip::new(hide_tip.clone()).build(window, cx))
+        .on_click(move |_, _, cx| {
+            cx.stop_propagation();
+            st_hide.update(cx, |_, cx| {
+                cx.emit(AppEvent::HideMainWindow);
+            });
+        })
+        .child(icon(
+            IconKind::EyeOff,
+            18.0,
+            if pal.is_dark {
+                pal.accent_fg
+            } else {
+                hex(0xffffff)
+            },
+        ));
+
     let st_accounts = store.clone();
     let accounts_open = store.read(cx).accounts_modal_open;
     let accounts_tooltip: SharedString = t(lang, "Đa tài khoản / Hồ sơ", "Multi-Account Profiles").into();
@@ -650,6 +824,21 @@ pub fn render_rail(store: &Entity<AppStore>, _window: &mut Window, cx: &mut App)
         .child(tab_notifs)
         .child(tab_trash)
         .child(div().flex_1())
+        .when(!other_profiles.is_empty(), |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .pb(px(4.0))
+                    .mb(px(2.0))
+                    .border_b_1()
+                    .border_color(pal.line_soft)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(profile_strip),
+            )
+        })
+        .child(btn_hide_win)
         .child(btn_accounts)
         .child(btn_settings)
         .into_any_element()

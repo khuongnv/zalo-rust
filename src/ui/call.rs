@@ -26,7 +26,7 @@ use crate::ui::common::{
     action_btn, fmt_dur, modal_backdrop, modal_header, now_ms, render_avatar,
 };
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, palette, ui_px};
 
 fn elapsed_label(started_ms: i64) -> String {
     if started_ms <= 0 {
@@ -323,7 +323,7 @@ impl Render for CallPillView {
             .pr(px(4.0))
             .child(
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(hex(0xffffff))
                     .truncate()
@@ -331,7 +331,7 @@ impl Render for CallPillView {
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .text_color(pal.accent_fg)
                     .truncate()
                     .child(sub_text),
@@ -634,7 +634,7 @@ fn render_incoming_1v1_bar(
                 .bg(hex(0x16a34a))
                 .hover(|s| s.bg(hex(0x22c55e)))
                 .text_color(hex(0xffffff))
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .flex()
                 .items_center()
@@ -689,7 +689,7 @@ fn render_incoming_1v1_bar(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(ui_px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .truncate()
@@ -697,7 +697,7 @@ fn render_incoming_1v1_bar(
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(hex(0x9ec5fe))
                                 .truncate()
                                 .child(sub),
@@ -759,7 +759,7 @@ fn render_incoming_group_bar(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(ui_px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .truncate()
@@ -767,7 +767,7 @@ fn render_incoming_group_bar(
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(hex(0x9ec5fe))
                                 .truncate()
                                 .child(sub),
@@ -789,7 +789,7 @@ fn render_incoming_group_bar(
                         .bg(hex(0x16a34a))
                         .hover(|s| s.bg(hex(0x22c55e)))
                         .text_color(hex(0xffffff))
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .flex()
                         .items_center()
@@ -950,7 +950,7 @@ fn render_active_1v1_bar(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .truncate()
@@ -958,7 +958,7 @@ fn render_active_1v1_bar(
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(hex(0x86efac))
                                 .truncate()
                                 .child(sub),
@@ -1053,7 +1053,7 @@ fn render_active_group_bar(
                         .min_w_0()
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(hex(0xffffff))
                                 .truncate()
@@ -1061,7 +1061,7 @@ fn render_active_group_bar(
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(hex(0x86efac))
                                 .truncate()
                                 .child(sub),
@@ -1274,7 +1274,7 @@ impl Render for GroupCallPickModalView {
                 div()
                     .py(px(18.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -1316,7 +1316,7 @@ impl Render for GroupCallPickModalView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(13.5))
+                                .text_size(ui_px(13.5))
                                 .text_color(pal.text)
                                 .truncate()
                                 .child(m.name.clone()),
@@ -1354,7 +1354,7 @@ impl Render for GroupCallPickModalView {
                     } else {
                         pal.text2
                     })
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1394,7 +1394,7 @@ impl Render for GroupCallPickModalView {
                     } else {
                         pal.text2
                     })
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1451,7 +1451,7 @@ impl Render for GroupCallPickModalView {
                     .gap(px(8.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(pal.muted)
                             .child(format!(
                                 "{} {} {}",
@@ -1493,7 +1493,7 @@ impl Render for GroupCallPickModalView {
                                     } else {
                                         pal.muted
                                     })
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(can_call, |el| {
                                         el.cursor_pointer()
@@ -1653,7 +1653,7 @@ impl Render for GroupCallInviteModalView {
                 div()
                     .py(px(18.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -1695,7 +1695,7 @@ impl Render for GroupCallInviteModalView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(13.5))
+                                .text_size(ui_px(13.5))
                                 .text_color(pal.text)
                                 .truncate()
                                 .child(m.name.clone()),
@@ -1746,7 +1746,7 @@ impl Render for GroupCallInviteModalView {
                     .gap(px(8.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(pal.muted)
                             .child(format!(
                                 "{} {} {}",
@@ -1789,7 +1789,7 @@ impl Render for GroupCallInviteModalView {
                                     } else {
                                         pal.muted
                                     })
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(can_invite, |el| {
                                         el.cursor_pointer()

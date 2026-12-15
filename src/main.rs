@@ -472,6 +472,7 @@ fn main() {
 
         let main_win: Rc<RefCell<Option<WindowHandle<Root>>>> = Rc::new(RefCell::new(None));
         let reopening_main: Rc<RefCell<bool>> = Rc::new(RefCell::new(false));
+        let hiding_main: Rc<RefCell<bool>> = Rc::new(RefCell::new(false));
         let incoming_win: Rc<RefCell<Option<WindowHandle<ui::call_window::IncomingCallWindowView>>>> =
             Rc::new(RefCell::new(None));
         let active_win: Rc<RefCell<Option<WindowHandle<Root>>>> = Rc::new(RefCell::new(None));
@@ -480,12 +481,18 @@ fn main() {
         {
             let main_win_sub = main_win.clone();
             let reopening_sub = reopening_main.clone();
+            let hiding_sub = hiding_main.clone();
             let incoming_win_sub = incoming_win.clone();
             let active_win_sub = active_win.clone();
             let boot_win_sub = boot_win.clone();
             let icon_sub = app_icon.clone();
             cx.subscribe(&store, move |store, ev: &app::AppEvent, cx| match ev {
                 app::AppEvent::FocusMainWindow => {
+                    *hiding_sub.borrow_mut() = false;
+                    store.update(cx, |s, _| {
+                        s.main_window_visible = true;
+                        s.sync_unread_badge();
+                    });
                     let existing = *main_win_sub.borrow();
                     if let Some(h) = existing {
                         let is_active = h
@@ -549,6 +556,35 @@ fn main() {
                         );
                     }
                 }
+                app::AppEvent::HideMainWindow => {
+                    *hiding_sub.borrow_mut() = true;
+                    store.update(cx, |s, _| {
+                        s.main_window_visible = false;
+                        s.sync_unread_badge();
+                    });
+                    system::SystemManager::set_window_focused(false);
+                    if let Some(h) = *main_win_sub.borrow() {
+                        let logged_in = store.read(cx).logged_in;
+                        let _ = h.update(cx, |_, window, _| {
+                            if logged_in {
+                                let vp = window.viewport_size();
+                                system::SystemManager::save_window_geometry(
+                                    f32::from(vp.width) as f64,
+                                    f32::from(vp.height) as f64,
+                                    window.is_maximized(),
+                                );
+                            }
+                            window.remove_window();
+                        });
+                        *main_win_sub.borrow_mut() = None;
+                    }
+                }
+                app::AppEvent::RelogProfile => {
+                    app::events::logout_with_wipe(store.clone(), false, cx);
+                    store.update(cx, |_, cx| {
+                        cx.emit(app::AppEvent::FocusMainWindow);
+                    });
+                }
                 app::AppEvent::QuitApp => {
                     if let Some(h) = *main_win_sub.borrow() {
                         let logged_in = store.read(cx).logged_in;
@@ -565,6 +601,7 @@ fn main() {
                     }
                     system::mark_quitting();
                     system::single_instance::release_current_guard();
+                    api::remove_current_profile_runtime_badge();
                     for win in cx.windows() {
                         let _ = win.update(cx, |_, window, _| window.remove_window());
                     }
@@ -598,6 +635,7 @@ fn main() {
         // Khởi chạy event pump WS/Sync/Call/System + refresh định kỳ + kiểm tra cập nhật nền + khôi phục phiên.
         app::events::start_event_pump(store.clone(), cx);
         app::events::start_periodic_refresh(store.clone(), cx);
+        app::events::start_rail_profile_poller(store.clone(), cx);
         app::updater_actions::start_background_update_check(store.clone(), cx);
         app::backup_actions::start_daily_backup_scheduler(store.clone(), cx);
         app::events::boot_session(store.clone(), cx);
@@ -607,12 +645,17 @@ fn main() {
         {
             let main_win_closed = main_win.clone();
             let reopening_closed = reopening_main.clone();
+            let hiding_closed = hiding_main.clone();
             let store_closed = store.clone();
             cx.on_window_closed(move |cx, win_id| {
                 let mut guard = main_win_closed.borrow_mut();
                 if guard.map(|h| h.window_id() == win_id).unwrap_or(false) {
                     *guard = None;
                     system::SystemManager::set_window_focused(false);
+                    store_closed.update(cx, |s, _| {
+                        s.main_window_visible = false;
+                        s.sync_unread_badge();
+                    });
                 }
                 drop(guard);
 
@@ -620,10 +663,13 @@ fn main() {
                     return;
                 }
 
-                let keep_in_tray = store_closed.read(cx).shell_settings.minimize_to_tray
-                    && system::SystemManager::tray_available();
+                let hidden_explicitly = *hiding_closed.borrow();
+                let keep_in_tray = hidden_explicitly
+                    || (store_closed.read(cx).shell_settings.minimize_to_tray
+                        && system::SystemManager::tray_available());
                 if cx.windows().is_empty() && (system::is_quitting() || !keep_in_tray) {
                     system::mark_quitting();
+                    api::remove_current_profile_runtime_badge();
                     cx.quit();
                 } else if cx.windows().is_empty() {
                     // Đang thu gọn xuống khay hệ thống: đợi 45s nếu người dùng chưa mở lại thì mới

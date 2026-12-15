@@ -4,9 +4,9 @@
 //! cùng với đồng bộ `gpui_component::ThemeMode`.
 
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 
-use gpui::{App, FontFallbacks, Hsla, Window, WindowAppearance};
+use gpui::{App, FontFallbacks, Hsla, Pixels, Window, WindowAppearance, px};
 use gpui_component::{Theme, ThemeMode};
 
 /// Phông chữ hệ thống mặc định duy nhất của Zalo Rust: `"SF Pro Display"`,
@@ -16,6 +16,8 @@ pub const NATIVE_UI_FONT_FAMILY: &str = "SF Pro Display";
 static SYSTEM_LIGHT_APPEARANCE: AtomicBool = AtomicBool::new(false);
 // 0 = unsynced, 1 = dark, 2 = light
 static SYNCED_THEME_STATE: AtomicU8 = AtomicU8::new(0);
+// Hệ số tỉ lệ font toàn UI * 1000 (mặc định 1000 ứng với cỡ `"md"` = 14px).
+static UI_FONT_SCALE_X1000: AtomicU32 = AtomicU32::new(1000);
 
 /// Giữ tương thích với `ShellSettings.font_family`; ứng dụng luôn dùng `"SF Pro Display"`.
 pub fn set_ui_font_pref(_pref: &str) {}
@@ -271,19 +273,73 @@ pub fn palette(theme: &str) -> Palette {
     }
 }
 
-/// Cỡ chữ tin nhắn (px) theo `shell_settings.font_size` (`"small"` | `"medium"` | `"large"`).
+/// Cỡ chữ tin nhắn (px) theo `shell_settings.font_size` (`"sm"` | `"md"` | `"lg"` | `"xl"` | `"2xl"`).
 #[inline]
 pub fn msg_font_px(size: &str) -> f32 {
     match size.trim().to_ascii_lowercase().as_str() {
         "sm" | "small" => 13.0,
         "lg" | "large" => 16.0,
+        "xl" | "xlarge" | "extra_large" | "extra-large" => 18.0,
+        "2xl" | "xxl" | "xxlarge" => 20.0,
         _ => 14.0,
     }
 }
 
-/// Đồng bộ chế độ sáng/tối của `gpui_component::Theme` khớp với `shell_settings.theme`.
+/// Cập nhật hệ số co giãn font chữ toàn giao diện từ `shell_settings.font_size`.
+#[inline]
+pub fn set_ui_font_size(size: &str) {
+    let base = msg_font_px(size);
+    let scaled = ((base / 14.0) * 1000.0).round() as u32;
+    UI_FONT_SCALE_X1000.store(scaled.clamp(850, 1600), Ordering::Relaxed);
+}
+
+/// Hệ số tỉ lệ cỡ chữ UI hiện tại (`1.0` ứng với `"md"` = 14px).
+#[inline]
+pub fn ui_font_scale() -> f32 {
+    UI_FONT_SCALE_X1000.load(Ordering::Relaxed) as f32 / 1000.0
+}
+
+/// Cỡ chữ gốc toàn ứng dụng (px) theo cấu hình hiện tại (`13 | 14 | 16 | 18 | 20`).
+#[inline]
+pub fn ui_base_font_px() -> f32 {
+    (14.0 * ui_font_scale()).round()
+}
+
+/// Quy đổi kích thước chữ UI (px gốc) theo hệ số cỡ chữ hiện hành (bước `0.5px`).
+#[inline]
+pub fn scaled_ui_px(base_px: f32) -> f32 {
+    (((base_px * ui_font_scale()) * 2.0).round() * 0.5).clamp(9.5, 64.0)
+}
+
+/// Tạo `gpui::Pixels` từ cỡ chữ gốc đã đồng bộ theo `shell_settings.font_size`.
+#[inline]
+pub fn ui_px(base_px: f32) -> Pixels {
+    px(scaled_ui_px(base_px))
+}
+
+/// Bề rộng cột danh sách hội thoại bên trái, mở rộng nhẹ khi chọn cỡ chữ lớn (`lg`/`xl`/`2xl`).
+#[inline]
+pub fn sidebar_width_px(viewport_w: f64, compact: bool) -> f32 {
+    let extra = (ui_font_scale() - 1.0).max(0.0);
+    if compact {
+        (viewport_w as f32 - 64.0 - 44.0).clamp(260.0, 324.0 + (extra * 90.0).round())
+    } else if viewport_w > 100.0 && viewport_w < 1060.0 {
+        (286.0 * (1.0 + extra * 0.28)).round()
+    } else {
+        (320.0 * (1.0 + extra * 0.48)).round()
+    }
+}
+
+/// Bề rộng panel Thông tin hội thoại bên phải, mở rộng nhẹ khi chọn cỡ chữ lớn.
+#[inline]
+pub fn info_panel_width_px() -> f32 {
+    let extra = (ui_font_scale() - 1.0).max(0.0);
+    (300.0 * (1.0 + extra * 0.42)).round()
+}
+
+/// Đồng bộ chế độ sáng/tối và cỡ chữ nền của `gpui_component::Theme` khớp với `shell_settings`.
 ///
-/// An toàn để gọi nhiều lần: chỉ gọi `Theme::change` khi `mode` thực sự thay đổi
+/// An toàn để gọi nhiều lần: chỉ cập nhật khi `mode`, `font_family` hoặc `font_size` thực sự thay đổi
 /// nhằm tránh làm mới cửa sổ thừa mỗi frame.
 pub fn sync_gpui_component_theme(theme: &str, window: Option<&mut Window>, cx: &mut App) {
     if let Some(win) = window.as_deref() {
@@ -304,10 +360,12 @@ pub fn sync_gpui_component_theme(theme: &str, window: Option<&mut Window>, cx: &
         Theme::change(target, window, cx);
     }
     let active_font = current_ui_font_family();
+    let target_font_px = px(ui_base_font_px());
     if cx.has_global::<Theme>()
         && (mode_changed
             || SYNCED_THEME_STATE.load(Ordering::Relaxed) != target_tag
-            || Theme::global(cx).font_family.as_ref() != active_font)
+            || Theme::global(cx).font_family.as_ref() != active_font
+            || Theme::global(cx).font_size != target_font_px)
     {
         let pal = if light {
             light_palette()
@@ -316,6 +374,7 @@ pub fn sync_gpui_component_theme(theme: &str, window: Option<&mut Window>, cx: &
         };
         Theme::update(cx, |th| {
             th.font_family = active_font.into();
+            th.font_size = target_font_px;
             apply_component_palette(th, pal);
         });
         SYNCED_THEME_STATE.store(target_tag, Ordering::Relaxed);
@@ -394,7 +453,28 @@ mod tests {
         assert_eq!(msg_font_px("small"), 13.0);
         assert_eq!(msg_font_px("medium"), 14.0);
         assert_eq!(msg_font_px("large"), 16.0);
+        assert_eq!(msg_font_px("xl"), 18.0);
+        assert_eq!(msg_font_px("2xl"), 20.0);
         assert_eq!(msg_font_px(""), 14.0);
+    }
+
+    #[test]
+    fn ui_scale_follows_selected_font_size() {
+        set_ui_font_size("sm");
+        assert_eq!(ui_base_font_px(), 13.0);
+        assert!(scaled_ui_px(14.0) <= 13.5);
+
+        set_ui_font_size("xl");
+        assert_eq!(ui_base_font_px(), 18.0);
+        assert_eq!(scaled_ui_px(14.0), 18.0);
+
+        set_ui_font_size("2xl");
+        assert_eq!(ui_base_font_px(), 20.0);
+        assert_eq!(scaled_ui_px(14.0), 20.0);
+
+        // Khôi phục mặc định để không ảnh hưởng test khác chạy cùng process.
+        set_ui_font_size("md");
+        assert_eq!(ui_base_font_px(), 14.0);
     }
 
     #[test]

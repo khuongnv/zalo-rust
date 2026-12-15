@@ -83,6 +83,7 @@ pub struct RootShell {
     local_sidebar_anim_gen: u64,
     local_info_anim_gen: u64,
     last_theme: String,
+    last_font_size: String,
     _subs: Vec<Subscription>,
 }
 
@@ -160,6 +161,8 @@ impl RootShell {
                     cx.notify();
                 }
                 AppEvent::FocusMainWindow
+                | AppEvent::HideMainWindow
+                | AppEvent::RelogProfile
                 | AppEvent::QuitApp
                 | AppEvent::SyncIncomingCallWindow(_)
                 | AppEvent::SyncActiveCallWindow(_)
@@ -218,8 +221,15 @@ impl RootShell {
             }
         }));
 
-        let initial_theme = store.read(cx).shell_settings.theme.clone();
+        let (initial_theme, initial_font_size) = {
+            let s = store.read(cx);
+            (
+                s.shell_settings.theme.clone(),
+                s.shell_settings.font_size.clone(),
+            )
+        };
         theme::sync_window_appearance(window.appearance());
+        theme::set_ui_font_size(&initial_font_size);
         theme::sync_gpui_component_theme(&initial_theme, Some(window), cx);
 
         Self {
@@ -254,6 +264,7 @@ impl RootShell {
             local_sidebar_anim_gen: 0,
             local_info_anim_gen: 0,
             last_theme: initial_theme,
+            last_font_size: initial_font_size,
             _subs: subs,
         }
     }
@@ -465,7 +476,7 @@ fn render_csd_titlebar(title: &str, pal: theme::Palette, window: &Window) -> gpu
             .flex()
             .items_center()
             .justify_center()
-            .text_size(px(13.0))
+            .text_size(theme::ui_px(13.0))
             .font_weight(gpui::FontWeight::MEDIUM)
             .text_color(pal.text2)
             .cursor_pointer()
@@ -513,7 +524,7 @@ fn render_csd_titlebar(title: &str, pal: theme::Palette, window: &Window) -> gpu
                 .child(logo_el)
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(theme::ui_px(12.5))
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .truncate()
@@ -692,7 +703,7 @@ impl Render for RootShell {
             });
         }
 
-        let (logged_in, me_name, active_prof_lbl, theme_name, rail_tab, has_active, show_info, compact_sidebar_open,
+        let (logged_in, me_name, active_prof_lbl, theme_name, font_size_name, rail_tab, has_active, show_info, compact_sidebar_open,
             sidebar_drawer_gen, info_drawer_gen, sticker_open, toast, toast_error,
             person_card, group_popup_open, create_group_open, invite_group_open,
             group_call_pick_open, group_call_invite_open, profile_modal_open, accounts_modal_open,
@@ -703,6 +714,7 @@ impl Render for RootShell {
                 s.me.name.trim().to_string(),
                 s.active_profile_label.trim().to_string(),
                 s.shell_settings.theme.clone(),
+                s.shell_settings.font_size.clone(),
                 s.rail_tab,
                 s.active.is_some(),
                 s.show_info,
@@ -728,8 +740,10 @@ impl Render for RootShell {
             )
         };
 
-        if theme_name != self.last_theme {
+        if theme_name != self.last_theme || font_size_name != self.last_font_size {
             self.last_theme = theme_name.clone();
+            self.last_font_size = font_size_name.clone();
+            theme::set_ui_font_size(&font_size_name);
             theme::sync_gpui_component_theme(&theme_name, Some(window), cx);
         }
 

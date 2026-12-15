@@ -34,7 +34,7 @@ use crate::ui::common::{
     resolve_person_identity,
 };
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, palette, scaled_ui_px, ui_px};
 
 const LABEL_COLOR_SWATCHES: &[(&str, u32)] = &[
     ("#d91b1b", 0xd91b1b),
@@ -600,7 +600,7 @@ impl GlobalModalsView {
                 div()
                     .py(px(28.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -670,7 +670,7 @@ impl GlobalModalsView {
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(ui_px(13.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(pal.text)
                                         .truncate()
@@ -679,7 +679,7 @@ impl GlobalModalsView {
                                 .when_some(subtitle, |el, sub| {
                                     el.child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(ui_px(11.0))
                                             .text_color(pal.muted)
                                             .child(sub),
                                     )
@@ -729,7 +729,7 @@ impl GlobalModalsView {
                             .bg(pal.surface2)
                             .border_l_2()
                             .border_color(pal.accent)
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(pal.muted)
                             .child(snippet),
                     )
@@ -746,7 +746,7 @@ impl GlobalModalsView {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_size(ui_px(12.0))
                                     .text_color(pal.muted)
                                     .child(if selected_count == 0 {
                                         t(
@@ -802,7 +802,7 @@ impl GlobalModalsView {
                                             .py(px(7.0))
                                             .rounded(px(9.0))
                                             .bg(pal.surface2)
-                                            .text_size(px(13.0))
+                                            .text_size(ui_px(13.0))
                                             .text_color(pal.faint)
                                             .opacity(0.6)
                                             .child(send_lbl)
@@ -943,7 +943,7 @@ impl GlobalModalsView {
                 .child(render_check_box(checked, pal))
                 .child(
                     div()
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .text_color(pal.text)
                         .child(label),
                 )
@@ -990,7 +990,7 @@ impl GlobalModalsView {
                     .gap(px(10.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text2)
                             .child(t(lang, "Chủ đề bình chọn", "Poll question")),
@@ -998,7 +998,7 @@ impl GlobalModalsView {
                     .child(Input::new(&self.poll_question_input))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text2)
                             .child(t(lang, "Các phương án", "Options")),
@@ -1082,7 +1082,7 @@ impl GlobalModalsView {
                                     .py(px(7.0))
                                     .rounded(px(9.0))
                                     .bg(pal.surface2)
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .text_color(pal.faint)
                                     .opacity(0.6)
                                     .child(t(lang, "Tạo bình chọn", "Create poll"))
@@ -1306,7 +1306,7 @@ impl GlobalModalsView {
                     .child(icon(IconKind::ChevronLeft, 15.0, pal.accent_fg))
                     .child(
                         div()
-                            .text_size(px(13.5))
+                            .text_size(ui_px(13.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.text)
                             .child(sub_title),
@@ -1328,7 +1328,7 @@ impl GlobalModalsView {
                     div()
                         .py(px(18.0))
                         .text_center()
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .text_color(pal.muted)
                         .child(t(lang, "Chưa có ai bình chọn", "No votes yet")),
                 );
@@ -1401,7 +1401,7 @@ impl GlobalModalsView {
                                     .gap(px(2.0))
                                     .child(
                                         div()
-                                            .text_size(px(13.0))
+                                            .text_size(ui_px(13.0))
                                             .font_weight(FontWeight::MEDIUM)
                                             .text_color(pal.text)
                                             .truncate()
@@ -1410,7 +1410,7 @@ impl GlobalModalsView {
                                     .when(!choices.is_empty(), |el| {
                                         el.child(
                                             div()
-                                                .text_size(px(11.5))
+                                                .text_size(ui_px(11.5))
                                                 .text_color(pal.muted)
                                                 .truncate()
                                                 .child(choices.join(" · ")),
@@ -1424,7 +1424,7 @@ impl GlobalModalsView {
             // Màn chính chi tiết bình chọn
             body = body.child(
                 div()
-                    .text_size(px(15.0))
+                    .text_size(ui_px(15.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.text)
                     .child(cur.question.clone()),
@@ -1432,7 +1432,7 @@ impl GlobalModalsView {
             if !state.creator.is_empty() {
                 body = body.child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .child(format!(
                             "{} {}",
@@ -1483,7 +1483,7 @@ impl GlobalModalsView {
                             .flex()
                             .items_center()
                             .gap(px(4.0))
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.accent_fg)
                             .when(!cur.is_anonymous, |el| {
@@ -1605,7 +1605,7 @@ impl GlobalModalsView {
                                     div()
                                         .flex_1()
                                         .min_w(px(0.0))
-                                        .text_size(px(13.0))
+                                        .text_size(ui_px(13.0))
                                         .font_weight(if is_sel {
                                             FontWeight::SEMIBOLD
                                         } else {
@@ -1634,7 +1634,7 @@ impl GlobalModalsView {
                                 })
                                 .child(
                                     div()
-                                        .text_size(px(12.0))
+                                        .text_size(ui_px(12.0))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(pal.text2)
                                         .child(format!("{} ({pct_i}%)", opt.votes)),
@@ -1714,7 +1714,7 @@ impl GlobalModalsView {
                     .gap(px(5.0))
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.muted)
                             .child(t(lang, "Hoạt động gần đây", "Recent activity")),
@@ -1744,14 +1744,14 @@ impl GlobalModalsView {
                             .child(
                                 div()
                                     .flex_1()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(pal.text2)
                                     .truncate()
                                     .child(format!("{ev_name} {lbl}")),
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(ui_px(10.5))
                                     .text_color(pal.muted)
                                     .child(fmt_rel_time(ev.ts, lang)),
                             ),
@@ -2033,7 +2033,7 @@ impl GlobalModalsView {
                     .flex()
                     .flex_col()
                     .gap(px(12.0))
-                    .child(div().text_size(px(13.0)).text_color(pal.muted).child(desc))
+                    .child(div().text_size(ui_px(13.0)).text_color(pal.muted).child(desc))
                     .child(
                         div()
                             .p(px(12.0))
@@ -2046,7 +2046,7 @@ impl GlobalModalsView {
                             .gap(px(8.0))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.text)
                                     .text_center()
@@ -2081,7 +2081,7 @@ impl GlobalModalsView {
                             .when(!err_msg.is_empty(), |el2| {
                                 el2.child(
                                     div()
-                                        .text_size(px(12.0))
+                                        .text_size(ui_px(12.0))
                                         .text_color(pal.danger)
                                         .text_center()
                                         .child(err_msg),
@@ -2089,7 +2089,7 @@ impl GlobalModalsView {
                             })
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(pal.muted)
                                     .text_center()
                                     .child(t(
@@ -2142,7 +2142,7 @@ impl GlobalModalsView {
                                     .bg(pal.surface2)
                                     .border_1()
                                     .border_color(pal.border)
-                                    .text_size(px(13.0))
+                                    .text_size(ui_px(13.0))
                                     .text_color(pal.faint)
                                     .opacity(0.6)
                                     .child(t(lang, "Ẩn với mã", "Hide with PIN"))
@@ -2248,7 +2248,7 @@ impl GlobalModalsView {
                     .flex()
                     .flex_col()
                     .gap(px(14.0))
-                    .child(div().text_size(px(13.0)).text_color(pal.text2).child(desc))
+                    .child(div().text_size(ui_px(13.0)).text_color(pal.text2).child(desc))
                     .child(
                         div()
                             .pt(px(10.0))
@@ -2361,7 +2361,7 @@ impl GlobalModalsView {
                 div()
                     .py(px(24.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -2420,7 +2420,7 @@ impl GlobalModalsView {
                                 .flex_col()
                                 .child(
                                     div()
-                                        .text_size(px(13.0))
+                                        .text_size(ui_px(13.0))
                                         .font_weight(FontWeight::MEDIUM)
                                         .text_color(pal.text)
                                         .truncate()
@@ -2429,7 +2429,7 @@ impl GlobalModalsView {
                                 .when(g.member > 0, |el| {
                                     el.child(
                                         div()
-                                            .text_size(px(11.0))
+                                            .text_size(ui_px(11.0))
                                             .text_color(pal.muted)
                                             .child(format!(
                                                 "{} {}",
@@ -2598,7 +2598,7 @@ impl GlobalModalsView {
                     .w_full()
                     .py(px(5.0))
                     .bg(pal.accent)
-                    .text_size(px(9.5))
+                    .text_size(ui_px(9.5))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.accent_ink)
                     .text_center()
@@ -2607,7 +2607,7 @@ impl GlobalModalsView {
             .child(
                 div()
                     .pt(px(6.0))
-                    .text_size(px(28.0))
+                    .text_size(ui_px(28.0))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.text)
                     .child(day_str),
@@ -2615,7 +2615,7 @@ impl GlobalModalsView {
             .child(
                 div()
                     .pb(px(8.0))
-                    .text_size(px(10.5))
+                    .text_size(ui_px(10.5))
                     .font_weight(FontWeight::BOLD)
                     .text_color(pal.muted)
                     .child(month_str),
@@ -2640,7 +2640,7 @@ impl GlobalModalsView {
                         .bg(if on { pal.accent_soft } else { pal.surface2 })
                         .border_1()
                         .border_color(if on { pal.accent } else { pal.border })
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(if on { pal.accent_fg } else { pal.text2 })
                         .cursor_pointer()
                         .on_click(move |_, _, cx| {
@@ -2670,14 +2670,14 @@ impl GlobalModalsView {
                 .gap(px(5.0))
                 .child(
                     div()
-                        .text_size(px(14.5))
+                        .text_size(ui_px(14.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .child(rem.title.clone()),
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .child(created_lbl),
                 )
@@ -2686,7 +2686,7 @@ impl GlobalModalsView {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .text_color(pal.text2)
                         .child(icon(IconKind::Clock, 13.0, pal.amber))
                         .child(rem.due_text.clone()),
@@ -2696,7 +2696,7 @@ impl GlobalModalsView {
                         .flex()
                         .items_center()
                         .gap(px(6.0))
-                        .text_size(px(12.0))
+                        .text_size(ui_px(12.0))
                         .text_color(pal.muted)
                         .child(icon(IconKind::Refresh, 13.0, pal.muted))
                         .child(rem.repeat_label.clone()),
@@ -2931,7 +2931,7 @@ impl GlobalModalsView {
                 div()
                     .py(px(30.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(lang, "Đang tải danh sách sticker…", "Loading stickers…")),
             );
@@ -2940,7 +2940,7 @@ impl GlobalModalsView {
                 div()
                     .py(px(30.0))
                     .text_center()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .child(t(
                         lang,
@@ -3023,7 +3023,7 @@ impl GlobalModalsView {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(14.5))
+                                            .text_size(ui_px(14.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal.text)
                                             .truncate()
@@ -3031,7 +3031,7 @@ impl GlobalModalsView {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .text_color(pal.muted)
                                             .child(if total > 0 {
                                                 format!(
@@ -3188,7 +3188,7 @@ impl GlobalModalsView {
                         el.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(12.5))
+                                .text_size(ui_px(12.5))
                                 .text_color(pal.muted)
                                 .child(if when.is_empty() {
                                     format!("{} {}", t(lang, "Từ", "From"), preview.sender)
@@ -3219,7 +3219,7 @@ impl GlobalModalsView {
                                         .id("mprev-link")
                                         .w_full()
                                         .min_w(px(0.0))
-                                        .text_size(px(13.0))
+                                        .text_size(ui_px(13.0))
                                         .text_color(pal.accent_fg)
                                         .underline()
                                         .cursor_pointer()
@@ -3235,7 +3235,7 @@ impl GlobalModalsView {
                                 |el| {
                                     el.child(crate::ui::common::render_rich_text(
                                         &preview.body,
-                                        13.5,
+                                        scaled_ui_px(13.5),
                                         pal.text,
                                         pal,
                                     ))
@@ -3249,7 +3249,7 @@ impl GlobalModalsView {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.0))
-                                .text_size(px(12.0))
+                                .text_size(ui_px(12.0))
                                 .text_color(pal.muted)
                                 .child(icon(IconKind::Info, 13.0, pal.muted))
                                 .child(preview.hint.clone()),
@@ -3330,7 +3330,7 @@ impl GlobalModalsView {
                     .gap(px(14.0))
                     .child(
                         div()
-                            .text_size(px(13.0))
+                            .text_size(ui_px(13.0))
                             .text_color(pal.text2)
                             .child(t(
                                 lang,
@@ -3358,7 +3358,7 @@ impl GlobalModalsView {
                             .child(render_check_box(wipe, pal))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .text_color(pal.text)
                                     .child(t(
                                         lang,
@@ -3535,7 +3535,7 @@ impl GlobalModalsView {
             list = list.child(
                 div()
                     .py(px(18.0))
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .text_color(pal.muted)
                     .text_center()
                     .child(t(
@@ -3577,7 +3577,7 @@ impl GlobalModalsView {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(pal.text)
                                 .truncate()
@@ -3585,7 +3585,7 @@ impl GlobalModalsView {
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.muted)
                                 .child(format!("{conv_cnt}")),
                         )
@@ -3712,7 +3712,7 @@ impl GlobalModalsView {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(12.0))
+                                            .text_size(ui_px(12.0))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(pal.text2)
                                             .child(if edit_id.is_some() {
@@ -3725,7 +3725,7 @@ impl GlobalModalsView {
                                         el.child(
                                             div()
                                                 .id("lbl-mgr-cancel-edit")
-                                                .text_size(px(11.5))
+                                                .text_size(ui_px(11.5))
                                                 .text_color(pal.muted)
                                                 .cursor_pointer()
                                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -3756,7 +3756,7 @@ impl GlobalModalsView {
                                             .rounded(px(8.0))
                                             .bg(pal.accent)
                                             .text_color(pal.accent_ink)
-                                            .text_size(px(12.5))
+                                            .text_size(ui_px(12.5))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .flex()
                                             .items_center()

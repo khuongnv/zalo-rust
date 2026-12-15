@@ -2089,6 +2089,8 @@ pub enum AppEvent {
     ScrollSidebarTop,
     LoggedInChanged(bool),
     FocusMainWindow,
+    HideMainWindow,
+    RelogProfile,
     QuitApp,
     SyncIncomingCallWindow(Option<IncomingPopupState>),
     SyncActiveCallWindow(ActiveCallSnapshot),

@@ -38,7 +38,7 @@ use crate::ui::common::{
     render_async_img, render_avatar, render_inline_preview_text, request_emoji_for_store,
 };
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa, palette};
+use crate::ui::theme::{Palette, hex, hexa, msg_font_px, palette, scaled_ui_px, ui_px};
 
 pub use crate::app::types::{ComposerFmt, FmtOp};
 
@@ -1348,7 +1348,7 @@ impl ComposerView {
                     .gap(px(1.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.accent_fg)
                             .truncate()
@@ -1359,7 +1359,7 @@ impl ComposerView {
                             render_inline_preview_text(
                                 &self.store,
                                 &snippet,
-                                12.0,
+                                scaled_ui_px(12.0),
                                 pal.muted,
                                 FontWeight::NORMAL,
                                 cx,
@@ -1449,7 +1449,7 @@ impl ComposerView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text)
                             .truncate()
                             .child(item.name.clone()),
@@ -1473,7 +1473,7 @@ impl ComposerView {
                             .rounded_full()
                             .bg(pal.danger)
                             .text_color(hex(0xffffff))
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::BOLD)
                             .flex()
                             .items_center()
@@ -1532,7 +1532,7 @@ impl ComposerView {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.muted)
                             .child(count_lbl),
@@ -1543,7 +1543,7 @@ impl ComposerView {
                             .px(px(7.0))
                             .py(px(2.0))
                             .rounded(px(6.0))
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.danger)
                             .cursor_pointer()
@@ -1592,14 +1592,14 @@ impl ComposerView {
                     .gap(px(8.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(pal.muted)
                             .child(t(lang, "Nhắc thành viên", "Mention member")),
                     )
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(ui_px(10.5))
                             .text_color(pal.faint)
                             .child(t(lang, "↑↓ chọn · Tab / Enter chèn", "↑↓ move · Tab / Enter select")),
                     ),
@@ -1644,7 +1644,7 @@ impl ComposerView {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(11.0))
+                            .text_size(ui_px(11.0))
                             .font_weight(FontWeight::BOLD)
                             .text_color(pal.accent_fg)
                             .child("@"),
@@ -1658,14 +1658,14 @@ impl ComposerView {
                             .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(ui_px(12.5))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(pal.accent_fg)
                                     .child("@All"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(ui_px(11.5))
                                     .text_color(pal.muted)
                                     .truncate()
                                     .child(t(
@@ -1723,7 +1723,7 @@ impl ComposerView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.text)
                         .truncate()
@@ -1738,7 +1738,7 @@ impl ComposerView {
                         .rounded_full()
                         .bg(pal.accent_soft)
                         .text_color(pal.accent_fg)
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .font_weight(FontWeight::MEDIUM)
                         .child(t(lang, "Trưởng nhóm", "Group owner")),
                 );
@@ -1790,7 +1790,7 @@ impl ComposerView {
                         .into_any_element()
                 }
             } else {
-                div().text_size(px(15.0)).child(item.insert.clone()).into_any_element()
+                div().text_size(ui_px(15.0)).child(item.insert.clone()).into_any_element()
             };
 
             row = row.child(
@@ -1814,7 +1814,7 @@ impl ComposerView {
                     .child(glyph)
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .text_color(pal.text2)
                             .child(item.code.clone()),
                     ),
@@ -1865,7 +1865,7 @@ impl ComposerView {
             .child(
                 div()
                     .pr(px(4.0))
-                    .text_size(px(11.0))
+                    .text_size(ui_px(11.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.muted)
                     .flex_shrink_0()
@@ -2103,7 +2103,7 @@ impl ComposerView {
                 t(lang, "In đậm (vùng bôi đen hoặc chữ sắp gõ)", "Bold (selection or next text)"),
                 active_st.bold,
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::BOLD)
                     .child("B")
                     .into_any_element(),
@@ -2114,7 +2114,7 @@ impl ComposerView {
                 t(lang, "In nghiêng (vùng bôi đen hoặc chữ sắp gõ)", "Italic (selection or next text)"),
                 active_st.italic,
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .italic()
                     .child("I")
                     .into_any_element(),
@@ -2125,7 +2125,7 @@ impl ComposerView {
                 t(lang, "Gạch chân (vùng bôi đen hoặc chữ sắp gõ)", "Underline (selection or next text)"),
                 active_st.underline,
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .underline()
                     .child("U")
                     .into_any_element(),
@@ -2136,7 +2136,7 @@ impl ComposerView {
                 t(lang, "Gạch ngang (vùng bôi đen hoặc chữ sắp gõ)", "Strikethrough (selection or next text)"),
                 active_st.strike,
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .line_through()
                     .child("S")
                     .into_any_element(),
@@ -2149,7 +2149,7 @@ impl ComposerView {
                 t(lang, "Chữ nhỏ (chuẩn Zalo f_13)", "Small text (Zalo f_13)"),
                 active_st.font_size == Some(13),
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("A-")
                     .into_any_element(),
@@ -2160,7 +2160,7 @@ impl ComposerView {
                 t(lang, "Chữ lớn (chuẩn Zalo f_18)", "Large text (Zalo f_18)"),
                 active_st.font_size == Some(18),
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::BOLD)
                     .child("A+")
                     .into_any_element(),
@@ -2176,7 +2176,7 @@ impl ComposerView {
                 t(lang, "Danh sách dấu chấm cho dòng hiện tại (• )", "Bulleted list for current line (• )"),
                 active_list == Some(1),
                 div()
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .child("•≡")
                     .into_any_element(),
@@ -2187,7 +2187,7 @@ impl ComposerView {
                 t(lang, "Danh sách đánh số cho dòng hiện tại (1. )", "Numbered list for current line (1. )"),
                 active_list == Some(2),
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("1.")
                     .into_any_element(),
@@ -2211,7 +2211,7 @@ impl ComposerView {
                     } else {
                         pal.text2
                     })
-                    .text_size(px(13.0))
+                    .text_size(ui_px(13.0))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -2234,7 +2234,7 @@ impl ComposerView {
                 t(lang, "Xoá định dạng (vùng chọn / tất cả)", "Clear formatting (selection / all)"),
                 false,
                 div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal.muted)
                     .child("Tx")
@@ -2268,7 +2268,7 @@ impl ComposerView {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(13.5))
+                        .text_size(ui_px(13.5))
                         .text_color(pal.text)
                         .cursor_pointer()
                         .hover(move |s| s.bg(pal.surface3))
@@ -2474,7 +2474,7 @@ impl ComposerView {
                         el.border_1().border_color(hexa(0x0b7cff, 0.28))
                     })
                     .text_color(if fmt_open { pal.accent_fg } else { pal.muted })
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .flex()
                     .items_center()
@@ -2520,7 +2520,7 @@ impl ComposerView {
             .child(
                 div()
                     .pr(px(4.0))
-                    .text_size(px(10.0))
+                    .text_size(ui_px(10.0))
                     .text_color(pal.faint)
                     .whitespace_nowrap()
                     .child(kbd_hint),
@@ -2536,6 +2536,7 @@ impl Render for ComposerView {
         let (
             lang,
             theme_name,
+            font_size_name,
             draft,
             pending_att,
             picker_open,
@@ -2553,6 +2554,7 @@ impl Render for ComposerView {
             (
                 s.lang(),
                 s.shell_settings.theme.clone(),
+                s.shell_settings.font_size.clone(),
                 s.draft.clone(),
                 s.pending_attachments.clone(),
                 s.sticker_open,
@@ -2767,14 +2769,20 @@ impl Render for ComposerView {
 
         // Vùng nhập liệu chính (`Editor` hỗ trợ `TextDecoration` trực tiếp ngay trên từng chữ:
         // màu sắc, in đậm, in nghiêng, gạch chân, gạch ngang và danh sách `• ` / `1. ` ngay tại chỗ).
+        let base_msg_px = msg_font_px(&font_size_name);
+        let rtf_ratio = (base_msg_px / 14.0).max(0.92);
         let uniform_font_px = if !draft.is_empty()
             && fmt.spans.len() == 1
             && fmt.spans[0].start == 0
             && fmt.spans[0].end == draft.len()
         {
-            fmt.spans[0].style.font_size.map(|v| v as f32).unwrap_or(14.0)
+            fmt.spans[0]
+                .style
+                .font_size
+                .map(|v| (v as f32 * rtf_ratio).round())
+                .unwrap_or(base_msg_px)
         } else {
-            14.0
+            base_msg_px
         };
         let ta = Textarea::new(&self.draft_input)
             .font_family(cx.theme().font_family.clone())

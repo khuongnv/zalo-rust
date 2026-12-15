@@ -1147,6 +1147,73 @@ pub fn sync_check(store: Entity<AppStore>, cx: &mut App) {
     .detach();
 }
 
+pub fn sync_contacts_only_now(store: Entity<AppStore>, cx: &mut App) {
+    let sess_opt = store.update(cx, |s, cx| {
+        if !s.logged_in || s.contacts_syncing {
+            return None;
+        }
+        let lang = s.lang();
+        s.contacts_syncing = true;
+        s.contacts_sync_summary = t(
+            lang,
+            "Đang đồng bộ danh bạ & nhóm từ điện thoại…",
+            "Syncing contacts & groups from phone…",
+        )
+        .to_string();
+        if s.sync_open && !s.sync_progress.running {
+            s.sync_msg = s.contacts_sync_summary.clone();
+        }
+        cx.notify();
+        Some(s.session_gen)
+    });
+    let Some(sess_gen) = sess_opt else {
+        return;
+    };
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let res = spawn_bg(async move { api::sync_contacts_now().await }).await;
+        store.update(cx, |s, cx| {
+            if !s.logged_in || s.session_gen != sess_gen {
+                return;
+            }
+            s.contacts_syncing = false;
+            let lang = s.lang();
+            match res {
+                Ok(Ok(v)) => {
+                    let friends = v.get("friends_count").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let groups = v.get("groups_count").and_then(|x| x.as_u64()).unwrap_or(0);
+                    let aliases = v.get("aliases_count").and_then(|x| x.as_u64()).unwrap_or(0);
+                    s.contacts_sync_summary = if lang.is_en() {
+                        format!("{friends} friends · {groups} groups · {aliases} aliases")
+                    } else {
+                        format!("{friends} bạn bè · {groups} nhóm · {aliases} tên gợi nhớ")
+                    };
+                    let toast = if lang.is_en() {
+                        format!("Synced contacts: {}", s.contacts_sync_summary)
+                    } else {
+                        format!("Đã đồng bộ danh bạ: {}", s.contacts_sync_summary)
+                    };
+                    if s.sync_open && !s.sync_progress.running {
+                        s.sync_msg = toast.clone();
+                    }
+                    s.show_toast(toast, false, cx);
+                }
+                Ok(Err(e)) => {
+                    if s.sync_open && !s.sync_progress.running {
+                        s.sync_msg = e.clone();
+                    }
+                    s.show_toast(e, true, cx);
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    s.show_toast(msg, true, cx);
+                }
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
 pub fn sync_start_now(store: Entity<AppStore>, cx: &mut App) {
     sync_start_mode(store, false, cx);
 }
@@ -1161,10 +1228,11 @@ fn sync_start_mode(store: Entity<AppStore>, full: bool, cx: &mut App) {
             return None;
         }
         let lang = s.lang();
+        s.contacts_syncing = true;
         s.sync_msg = t(
             lang,
-            "Đang gửi yêu cầu đồng bộ tới điện thoại…",
-            "Sending sync request to your phone…",
+            "Đang đồng bộ danh bạ & gửi yêu cầu tới điện thoại…",
+            "Syncing contacts & sending request to your phone…",
         )
         .to_string();
         s.sync_progress = SyncProgress {

@@ -24,7 +24,7 @@ use crate::ui::common::{
     render_async_img, render_avatar, render_picker_sticker_img, request_image_for_store,
 };
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa};
+use crate::ui::theme::{Palette, hex, hexa, scaled_ui_px, ui_px};
 
 // ---------------------------------------------------------------------------
 // Bộ nhớ đệm bất đồng bộ cho ZInstant hydrate, Greeting stickers & Link preview
@@ -564,10 +564,10 @@ pub fn render_rich_card(
     // Tiêu đề chính
     if !hide_dup_title {
         let title_el = div()
-            .text_size(px(14.5))
+            .text_size(ui_px(14.5))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(pal.text)
-            .line_height(px(20.0))
+            .line_height(ui_px(20.0))
             .child(view.title.clone());
 
         if let Some(u) = primary_url.clone() {
@@ -601,9 +601,9 @@ pub fn render_rich_card(
         && sub_clean.to_lowercase() != first_block_plain
     {
         let sub_el = div()
-            .text_size(px(12.5))
+            .text_size(ui_px(12.5))
             .text_color(pal.text2)
-            .line_height(px(18.0))
+            .line_height(ui_px(18.0))
             .child(view.subtitle.clone());
 
         if let Some(u) = primary_url.clone() {
@@ -691,8 +691,8 @@ pub fn render_rich_card(
         if !c.title.is_empty() {
             meta = meta.child(
                 div()
-                    .text_size(px(13.0))
-                    .line_height(px(18.0))
+                    .text_size(ui_px(13.0))
+                    .line_height(ui_px(18.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pal.text)
                     .child(c.title.clone()),
@@ -705,8 +705,8 @@ pub fn render_rich_card(
         {
             meta = meta.child(
                 div()
-                    .text_size(px(11.5))
-                    .line_height(px(16.0))
+                    .text_size(ui_px(11.5))
+                    .line_height(ui_px(16.0))
                     .text_color(pal.muted)
                     .child(card_desc.to_string()),
             );
@@ -849,7 +849,7 @@ pub fn render_rich_card(
                         .flex_1()
                         .min_w(px(0.0))
                         .truncate()
-                        .text_size(px(12.5))
+                        .text_size(ui_px(12.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.accent_fg)
                         .child(lbl),
@@ -871,7 +871,7 @@ pub fn render_rich_card(
         if let Some(txt) = hint {
             card = card.child(
                 div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .text_color(pal.muted)
                     .child(txt),
             );
@@ -893,7 +893,7 @@ fn render_rich_block(
 ) -> AnyElement {
     match block {
         RichBlock::Heading(inl) => div()
-            .text_size(px(14.0))
+            .text_size(ui_px(14.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(pal.text)
             .child(render_rich_inline(store, inl, 14.0, pal.text, pal, seed))
@@ -938,7 +938,7 @@ fn render_rich_block(
                     .items_center()
                     .justify_center()
                     .gap(px(6.0))
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1010,7 +1010,7 @@ fn render_rich_block(
                     .bg(pal.accent_soft)
                     .border_1()
                     .border_color(pal.accent2)
-                    .text_size(px(12.5))
+                    .text_size(ui_px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal.accent_fg)
                     .cursor_pointer()
@@ -1040,7 +1040,7 @@ fn render_rich_block(
                     .bg(pal.surface2)
                     .border_1()
                     .border_color(pal.border)
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .child(lbl.to_string())
                     .into_any_element()
@@ -1064,8 +1064,8 @@ fn render_rich_block(
                             div()
                                 .w(px(106.0))
                                 .flex_shrink_0()
-                                .text_size(px(12.5))
-                                .line_height(px(18.0))
+                                .text_size(ui_px(12.5))
+                                .line_height(ui_px(18.0))
                                 .text_color(pal.muted)
                                 .child(k.clone()),
                         )
@@ -1073,8 +1073,8 @@ fn render_rich_block(
                             div()
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .text_size(px(12.5))
-                                .line_height(px(18.0))
+                                .text_size(ui_px(12.5))
+                                .line_height(ui_px(18.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(pal.text)
                                 .child(v.clone()),
@@ -1093,7 +1093,7 @@ fn render_rich_block(
                         .gap(px(6.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(pal.accent_fg)
                                 .child("•"),
@@ -1126,6 +1126,7 @@ fn render_rich_inline(
     pal: Palette,
     seed: u64,
 ) -> AnyElement {
+    let font_px = scaled_ui_px(font_px);
     let line_h = px((font_px * 1.45).round());
 
     // Đường nhanh: 1 span thuần chữ không link → block div tự wrap chuẩn trong chiều rộng bubble,
@@ -1732,8 +1733,8 @@ fn render_greeting_ecard(
                 .bg(pal.accent_soft)
                 .border_1()
                 .border_color(hexa(0x0b7cff, if pal.is_dark { 0.30 } else { 0.22 }))
-                .text_size(px(11.0))
-                .line_height(px(15.0))
+                .text_size(ui_px(11.0))
+                .line_height(ui_px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if pal.is_dark { hex(0xe6f0ff) } else { pal.accent_fg })
                 .child(self_name)
@@ -1752,8 +1753,8 @@ fn render_greeting_ecard(
                 .bg(pal.accent_soft)
                 .border_1()
                 .border_color(hexa(0x0b7cff, if pal.is_dark { 0.30 } else { 0.22 }))
-                .text_size(px(11.0))
-                .line_height(px(15.0))
+                .text_size(ui_px(11.0))
+                .line_height(ui_px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if pal.is_dark { hex(0xe6f0ff) } else { pal.accent_fg })
                 .child(t(lang, "Sinh nhật", "Birthday"))
@@ -1765,7 +1766,7 @@ fn render_greeting_ecard(
     body = body.child(
         div()
             .pt(px(1.0))
-            .text_size(px(14.0))
+            .text_size(ui_px(14.0))
             .font_weight(FontWeight::BOLD)
             .text_color(pal.text)
             .text_center()
@@ -1774,7 +1775,7 @@ fn render_greeting_ecard(
     if !pair_caption.is_empty() {
         body = body.child(
             div()
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.text2)
                 .text_center()
                 .child(pair_caption),
@@ -1790,7 +1791,7 @@ fn render_greeting_ecard(
                 .child(div().flex_1().h(px(1.0)).bg(pal.border))
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(pal.muted)
                         .whitespace_nowrap()
                         .child(prompt_label),
@@ -1854,7 +1855,7 @@ fn render_greeting_ecard(
                 .bg(pal.accent_soft)
                 .border_1()
                 .border_color(pal.accent2)
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_fg)
                 .cursor_pointer()
@@ -2223,9 +2224,9 @@ pub fn render_link_preview_card(
         div()
             .w_full()
             .min_w(px(0.0))
-            .text_size(px(14.0))
+            .text_size(ui_px(14.0))
             .font_weight(FontWeight::BOLD)
-            .line_height(px(19.0))
+            .line_height(ui_px(19.0))
             .text_color(pal.text)
             .child(title),
     );
@@ -2240,9 +2241,9 @@ pub fn render_link_preview_card(
             div()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .text_color(pal.muted)
-                .line_height(px(17.5))
+                .line_height(ui_px(17.5))
                 .child(short_desc),
         );
     }
@@ -2250,7 +2251,7 @@ pub fn render_link_preview_card(
         body = body.child(
             div()
                 .pt(px(1.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(if is_meet { hex(0x22c55e) } else { pal.accent_fg })
                 .truncate()
@@ -2271,7 +2272,7 @@ pub fn render_link_preview_card(
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(hex(0x22c55e))
                 .child(icon(IconKind::ExternalLink, 12.0, hex(0x22c55e)))

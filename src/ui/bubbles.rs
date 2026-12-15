@@ -36,7 +36,9 @@ use crate::ui::media as m;
 use crate::ui::reaction::{render_heart_bursts, render_reaction_pills};
 use crate::ui::rich::{extract_first_url, render_link_preview_card, render_rich_card};
 use crate::ui::rows::Row;
-use crate::ui::theme::{Palette, hex, hexa, msg_font_px};
+use crate::ui::theme::{
+    Palette, hex, hexa, info_panel_width_px, msg_font_px, scaled_ui_px, sidebar_width_px, ui_px,
+};
 
 // ---------------------------------------------------------------------------
 // Bộ nhớ đệm UI nhẹ (trạng thái mở rộng tin thu hồi, tra cứu file đĩa, poll fetch)
@@ -1177,13 +1179,11 @@ fn chat_pane_width(store: &Entity<AppStore>, window: &Window, cx: &App) -> f32 {
     let rail_w = 64.0f32;
     let side_w = if vw < 900.0 {
         0.0
-    } else if vw < 1060.0 {
-        286.0
     } else {
-        320.0
+        sidebar_width_px(vw as f64, false)
     };
     let info_w = if s.show_info && s.rail_tab != 1 && s.active.is_some() && vw >= 1160.0 {
-        300.0
+        info_panel_width_px()
     } else {
         0.0
     };
@@ -1278,7 +1278,7 @@ pub fn render_message_row(
                         })
                         .border_1()
                         .border_color(pal.border)
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.muted)
                         .child(label),
@@ -1295,7 +1295,7 @@ pub fn render_message_row(
                 .justify_center()
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(pal.faint)
                         .child(label),
                 )
@@ -1523,7 +1523,7 @@ pub fn render_message_row(
                         .py(px(1.0))
                         .rounded_full()
                         .bg(pal.accent_soft)
-                        .text_size(px(9.5))
+                        .text_size(ui_px(9.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.accent_fg)
                         .child(icon(IconKind::EyeOff, 9.5, pal.accent_fg))
@@ -1536,7 +1536,7 @@ pub fn render_message_row(
             if !time_str.is_empty() {
                 footer = footer.child(
                     div()
-                        .text_size(px(10.0))
+                        .text_size(ui_px(10.0))
                         .text_color(if is_media_only {
                             hexa(0xf0f5ff, 0.92)
                         } else if *mine && !pal.is_dark {
@@ -1824,7 +1824,7 @@ pub fn render_message_row(
                     pal.muted
                 };
                 let mut name_lbl = div()
-                    .text_size(px(11.5))
+                    .text_size(ui_px(11.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(sender_color)
                     .child(sname);
@@ -1854,7 +1854,7 @@ pub fn render_message_row(
                             .py(px(0.5))
                             .rounded_full()
                             .bg(badge_bg)
-                            .text_size(px(9.5))
+                            .text_size(ui_px(9.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(badge_fg)
                             .child(badge_txt),
@@ -2236,7 +2236,7 @@ fn render_tick(m: &api::Message, pal: Palette) -> AnyElement {
             .px(px(4.0))
             .rounded_full()
             .bg(hexa(0xf05d67, 0.16))
-            .text_size(px(10.0))
+            .text_size(ui_px(10.0))
             .font_weight(FontWeight::BOLD)
             .text_color(pal.danger)
             .child("!")
@@ -2388,7 +2388,7 @@ fn render_quote_block(
             div()
                 .w_full()
                 .min_w(px(0.0))
-                .text_size(px(11.5))
+                .text_size(ui_px(11.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal.accent_fg)
                 .truncate()
@@ -2404,7 +2404,7 @@ fn render_quote_block(
                 .child(render_inline_preview_text(
                     store,
                     &preview,
-                    12.0,
+                    scaled_ui_px(12.0),
                     pal.muted,
                     FontWeight::NORMAL,
                     cx,
@@ -2682,7 +2682,7 @@ fn render_recalled_bubble(
                 .py(px(1.5))
                 .rounded(px(6.0))
                 .bg(pal.accent_soft)
-                .text_size(px(11.0))
+                .text_size(ui_px(11.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_fg)
                 .cursor_pointer()
@@ -2987,7 +2987,7 @@ fn render_media_bubble(
                     .py(px(2.0))
                     .rounded(px(6.0))
                     .bg(hexa(0x070a10, 0.72))
-                    .text_size(px(10.5))
+                    .text_size(ui_px(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(hex(0xffffff))
                     .child("VIDEO"),
@@ -3017,7 +3017,7 @@ fn render_media_bubble(
                     .py(px(1.5))
                     .rounded(px(5.0))
                     .bg(hexa(0x070a10, 0.68))
-                    .text_size(px(10.0))
+                    .text_size(ui_px(10.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(hex(0xffffff))
                     .child(if is_gif {
@@ -3551,7 +3551,7 @@ fn render_file_bubble(
                 .items_center()
                 .justify_center()
                 .flex_shrink_0()
-                .text_size(px(10.5))
+                .text_size(ui_px(10.5))
                 .font_weight(FontWeight::BOLD)
                 .text_color(hex(0xffffff))
                 .child(ext),
@@ -3565,7 +3565,7 @@ fn render_file_bubble(
                 .gap(px(2.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .truncate()
@@ -3573,7 +3573,7 @@ fn render_file_bubble(
                 )
                 .child(
                     div()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .text_color(if is_downloading {
                             pal.accent_fg
                         } else if has_local {
@@ -3840,7 +3840,7 @@ fn render_voice_bubble(
         .child(wave)
         .child(
             div()
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.text2)
                 .child(dur_label),
@@ -3943,7 +3943,7 @@ fn render_location_bubble(
                 .flex()
                 .items_center()
                 .gap(px(4.0))
-                .text_size(px(10.5))
+                .text_size(ui_px(10.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(hex(0xffffff))
                 .child(icon(IconKind::MapPin, 11.0, hex(0xffffff)))
@@ -3980,7 +3980,7 @@ fn render_location_bubble(
                         .gap(px(1.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(if att.title.trim().is_empty() {
@@ -3996,7 +3996,7 @@ fn render_location_bubble(
                             |el| {
                             el.child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .text_size(ui_px(11.0))
                                     .text_color(pal.muted)
                                     .truncate()
                                     .child(att.detail.clone()),
@@ -4100,7 +4100,7 @@ fn render_contact_bubble(
                         .flex()
                         .items_center()
                         .gap(px(4.0))
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .text_color(pal.accent_fg)
                         .font_weight(FontWeight::MEDIUM)
                         .child(icon(IconKind::Contacts, 11.5, pal.accent_fg))
@@ -4108,7 +4108,7 @@ fn render_contact_bubble(
                 )
                 .child(
                     div()
-                        .text_size(px(13.5))
+                        .text_size(ui_px(13.5))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .truncate()
@@ -4117,7 +4117,7 @@ fn render_contact_bubble(
                 .when(!phone.is_empty(), |el| {
                     el.child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(ui_px(12.0))
                             .text_color(pal.muted)
                             .child(phone.clone()),
                     )
@@ -4167,7 +4167,7 @@ fn render_contact_bubble(
     if !caption.is_empty() {
         wrap = wrap.child(
             div()
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .text_color(pal.text2)
                 .child(caption),
         );
@@ -4198,7 +4198,7 @@ fn render_contact_bubble(
                     .items_center()
                     .justify_center()
                     .gap(px(5.0))
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal.text)
                     .cursor_pointer()
@@ -4227,7 +4227,7 @@ fn render_contact_bubble(
                     .items_center()
                     .justify_center()
                     .gap(px(5.0))
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(pal.accent_ink)
                     .cursor_pointer()
@@ -4290,7 +4290,7 @@ fn render_zinstant_bank_bubble(
                         .items_center()
                         .justify_center()
                         .flex_shrink_0()
-                        .text_size(px(11.0))
+                        .text_size(ui_px(11.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(pal.accent_fg)
                         .child("QR"),
@@ -4304,14 +4304,14 @@ fn render_zinstant_bank_bubble(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .text_size(ui_px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(t(lang, "Tài khoản ngân hàng", "Bank account")),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .text_color(pal.muted)
                                 .child(t(
                                     lang,
@@ -4351,14 +4351,14 @@ fn render_zinstant_bank_bubble(
                 .gap(px(3.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .child(t(lang, "Tài khoản ngân hàng", "Bank account")),
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .child(detail_txt),
                 )
@@ -4408,7 +4408,7 @@ fn render_bank_card(
                 .py(px(3.0))
                 .rounded(px(6.0))
                 .bg(pal.accent)
-                .text_size(px(10.5))
+                .text_size(ui_px(10.5))
                 .font_weight(FontWeight::BOLD)
                 .text_color(pal.accent_ink)
                 .flex_shrink_0()
@@ -4423,7 +4423,7 @@ fn render_bank_card(
                 .gap(px(1.0))
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(pal.text)
                         .truncate()
@@ -4431,7 +4431,7 @@ fn render_bank_card(
                 )
                 .child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .text_color(pal.muted)
                         .child(t(lang, "Thông tin chuyển khoản", "Bank Transfer Info")),
                 ),
@@ -4451,13 +4451,13 @@ fn render_bank_card(
                 .gap(px(2.5))
                 .child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .text_color(pal.muted)
                         .child(t(lang, "Số tài khoản", "Account number")),
                 )
                 .child(
                     div()
-                        .text_size(px(15.5))
+                        .text_size(ui_px(15.5))
                         .font_weight(FontWeight::BOLD)
                         .text_color(pal.text)
                         .child(bank.account_no.clone()),
@@ -4465,7 +4465,7 @@ fn render_bank_card(
                 .when(!bank.holder.trim().is_empty(), |el| {
                     el.child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(ui_px(11.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(pal.text2)
                             .truncate()
@@ -4493,7 +4493,7 @@ fn render_bank_card(
                 .items_center()
                 .justify_center()
                 .gap(px(5.0))
-                .text_size(px(11.5))
+                .text_size(ui_px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_ink)
                 .cursor_pointer()
@@ -4524,7 +4524,7 @@ fn render_bank_card(
                 .items_center()
                 .justify_center()
                 .gap(px(5.0))
-                .text_size(px(11.5))
+                .text_size(ui_px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.text)
                 .cursor_pointer()
@@ -4640,7 +4640,7 @@ fn render_call_bubble(
         .gap(px(6.0))
         .child(
             div()
-                .text_size(px(13.5))
+                .text_size(ui_px(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if miss { pal.danger } else { pal.text })
                 .child(title),
@@ -4648,7 +4648,7 @@ fn render_call_bubble(
         .when(!caller.is_empty(), |el| {
             el.child(
                 div()
-                    .text_size(px(12.0))
+                    .text_size(ui_px(12.0))
                     .text_color(pal.muted)
                     .child(caller),
             )
@@ -4658,7 +4658,7 @@ fn render_call_bubble(
                 .flex()
                 .items_center()
                 .gap(px(6.0))
-                .text_size(px(12.0))
+                .text_size(ui_px(12.0))
                 .text_color(pal.text2)
                 .child(icon(ico_kind, 14.0, tone))
                 .child(sub_label)
@@ -4683,7 +4683,7 @@ fn render_call_bubble(
                 .items_center()
                 .justify_center()
                 .gap(px(6.0))
-                .text_size(px(12.5))
+                .text_size(ui_px(12.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(pal.accent_fg)
                 .cursor_pointer()
@@ -4794,7 +4794,7 @@ fn render_poll_bubble(
             .flex()
             .items_center()
             .gap(px(4.0))
-            .text_size(px(11.0))
+            .text_size(ui_px(11.0))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if cur.closed { pal.muted } else { pal.accent_fg })
             .child(icon(IconKind::Poll, 12.5, if cur.closed { pal.muted } else { pal.accent_fg }))
@@ -4811,7 +4811,7 @@ fn render_poll_bubble(
                 .py(px(1.5))
                 .rounded_full()
                 .bg(pal.surface2)
-                .text_size(px(10.0))
+                .text_size(ui_px(10.0))
                 .text_color(pal.muted)
                 .child(t(lang, "Chọn nhiều", "Multiple choice")),
         );
@@ -4823,7 +4823,7 @@ fn render_poll_bubble(
                 .py(px(1.5))
                 .rounded_full()
                 .bg(pal.surface2)
-                .text_size(px(10.0))
+                .text_size(ui_px(10.0))
                 .text_color(pal.muted)
                 .child(t(lang, "Ẩn danh", "Anonymous")),
         );
@@ -4947,7 +4947,7 @@ fn render_poll_bubble(
                             div()
                                 .flex_1()
                                 .min_w(px(0.0))
-                                .text_size(px(12.5))
+                                .text_size(ui_px(12.5))
                                 .font_weight(if voted {
                                     FontWeight::SEMIBOLD
                                 } else {
@@ -4959,7 +4959,7 @@ fn render_poll_bubble(
                         .child(voters_row)
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(if voted { pal.accent_fg } else { pal.muted })
                                 .child(opt.votes.to_string()),
@@ -5002,7 +5002,7 @@ fn render_poll_bubble(
         .child(head)
         .child(
             div()
-                .text_size(px(14.0))
+                .text_size(ui_px(14.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal.text)
                 .child(cur.question.clone()),
@@ -5016,7 +5016,7 @@ fn render_poll_bubble(
                 .pt(px(4.0))
                 .child(
                     div()
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .text_color(pal.muted)
                         .child(vote_summary),
                 )
@@ -5030,7 +5030,7 @@ fn render_poll_bubble(
                         .py(px(4.5))
                         .rounded(px(8.0))
                         .bg(pal.accent_soft)
-                        .text_size(px(12.0))
+                        .text_size(ui_px(12.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.accent_fg)
                         .cursor_pointer()
@@ -5119,21 +5119,21 @@ fn render_reminder_row(
                         .gap(px(2.0))
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(ui_px(11.0))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(pal.accent_fg)
                                 .child(rem.repeat_label),
                         )
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(ui_px(13.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(pal.text)
                                 .child(rem.title),
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(ui_px(11.5))
                                 .text_color(pal.muted)
                                 .child(rem.due_text),
                         ),
@@ -5144,7 +5144,7 @@ fn render_reminder_row(
                         .py(px(4.0))
                         .rounded(px(7.0))
                         .bg(pal.surface2)
-                        .text_size(px(11.5))
+                        .text_size(ui_px(11.5))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.accent_fg)
                         .child(t(lang, "Xem", "View")),
@@ -5335,7 +5335,7 @@ fn render_system_note(
         .items_center()
         .justify_center()
         .gap(px(4.0))
-        .text_size(px(12.0))
+        .text_size(ui_px(12.0))
         .text_color(pal.muted);
 
     if is_unpin {
@@ -5626,7 +5626,7 @@ fn render_rtf_document(
                         .py(px(1.5))
                         .rounded_full()
                         .bg(badge_bg)
-                        .text_size(px(10.5))
+                        .text_size(ui_px(10.5))
                         .font_weight(FontWeight::BOLD)
                         .text_color(hex(0xffffff))
                         .child(lbl),
@@ -5697,7 +5697,10 @@ fn render_rtf_document(
                 .as_deref()
                 .and_then(parse_hex_color)
                 .unwrap_or(default_fg);
-            let fsz = run.font_size.map(|s| s as f32).unwrap_or(base_font_px);
+            let fsz = run
+                .font_size
+                .map(|s| ((s as f32) * (base_font_px / 14.0)).round().clamp(11.0, 32.0))
+                .unwrap_or(base_font_px);
             let run_bg = run.bg_color.as_deref().and_then(parse_hex_color);
             row = push_rtf_run_into_row(
                 row,

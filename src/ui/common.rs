@@ -25,7 +25,7 @@ use crate::api;
 use crate::app::{AppEvent, AppStore, media_cache};
 use crate::i18n::{self, Lang};
 use crate::ui::icons::{IconKind, icon};
-use crate::ui::theme::{Palette, hex, hexa};
+use crate::ui::theme::{Palette, hex, hexa, scaled_ui_px, ui_px};
 
 #[allow(unused_imports)]
 pub use crate::ui::media::{MediaKind, MediaSrc, media_src};
@@ -1607,7 +1607,7 @@ pub fn render_inline_preview_text(
             .into_any_element();
     }
 
-    let emo_px = (font_px + 2.5).clamp(13.5, 18.0);
+    let emo_px = (font_px + 2.5).clamp(13.5, 26.0);
     let mut row = div()
         .flex_1()
         .min_w(px(0.0))
@@ -1669,7 +1669,7 @@ pub fn pill_badge(label: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
         .rounded_full()
         .bg(bg)
         .text_color(fg)
-        .text_size(px(11.0))
+        .text_size(ui_px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .child(label.into())
@@ -1681,24 +1681,25 @@ pub fn pill_badge(label: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> Div {
 pub fn count_badge(label: impl Into<SharedString>, bg: Hsla, fg: Hsla, glow: bool) -> Div {
     let text: SharedString = label.into();
     let is_single = text.chars().count() <= 1;
+    let badge_h = scaled_ui_px(17.0).max(15.0);
     let mut d = div()
         .flex_shrink_0()
-        .h(px(17.0))
-        .min_w(px(17.0))
+        .h(px(badge_h))
+        .min_w(px(badge_h))
         .rounded_full()
         .bg(bg)
         .flex()
         .items_center()
         .justify_center()
         .text_color(fg)
-        .text_size(px(10.0))
-        .line_height(px(10.0))
+        .text_size(ui_px(10.0))
+        .line_height(ui_px(10.0))
         .font_weight(FontWeight::BOLD)
         .whitespace_nowrap();
     if is_single {
-        d = d.w(px(17.0));
+        d = d.w(px(badge_h));
     } else {
-        d = d.px(px(5.0));
+        d = d.px(px((badge_h * 0.30).round().max(4.5)));
     }
     if glow {
         d = d.shadow(vec![BoxShadow {
@@ -1791,7 +1792,7 @@ pub fn modal_header(
         .border_color(pal.border)
         .child(
             div()
-                .text_size(px(15.0))
+                .text_size(ui_px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(pal.text)
                 .truncate()
@@ -1853,7 +1854,7 @@ pub fn action_btn(
         .border_1()
         .border_color(border)
         .text_color(fg)
-        .text_size(px(13.0))
+        .text_size(ui_px(13.0))
         .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
         .cursor_pointer()
@@ -1943,7 +1944,7 @@ pub fn toast_banner(text: &str, error: bool, pal: Palette) -> AnyElement {
                 .child(div().size(px(8.0)).rounded_full().bg(indicator).flex_shrink_0())
                 .child(
                     div()
-                        .text_size(px(13.0))
+                        .text_size(ui_px(13.0))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(pal.text)
                         .child(text.to_string()),

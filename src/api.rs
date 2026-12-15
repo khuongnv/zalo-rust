@@ -4137,11 +4137,14 @@ where
     core().import_zalopc_folder(opts, cancel, on_progress)
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct ProfileStatus {
     pub entry: zalo_app::profiles::ProfileEntry,
     pub running: bool,
     pub is_current: bool,
+    pub window_visible: bool,
+    pub unread_count: u64,
+    pub notif_count: u64,
 }
 
 pub fn active_profile_id() -> &'static str {
@@ -4166,18 +4169,52 @@ pub fn list_profiles() -> Vec<ProfileStatus> {
     let Ok(base) = zalo_app::base_data_dir() else {
         return Vec::new();
     };
+    let badges = zalo_app::profiles::list_profile_runtime_badges(&base);
     zalo_app::profiles::list_profiles(&base)
         .into_iter()
         .map(|entry| {
             let is_current = entry.id == cur;
             let running = is_current || crate::system::single_instance::is_profile_running(&entry.id);
+            let badge = badges.get(&entry.id);
+            let (window_visible, unread_count, notif_count) = if running {
+                badge
+                    .map(|b| (b.window_visible, b.unread_count, b.notif_count))
+                    .unwrap_or((is_current, 0, 0))
+            } else {
+                (false, 0, 0)
+            };
             ProfileStatus {
                 entry,
                 running,
                 is_current,
+                window_visible,
+                unread_count,
+                notif_count,
             }
         })
         .collect()
+}
+
+pub fn update_current_profile_runtime_badge(
+    unread_count: u64,
+    notif_count: u64,
+    window_visible: bool,
+) {
+    if let Ok(base) = zalo_app::base_data_dir() {
+        let _ = zalo_app::profiles::write_profile_runtime_badge(
+            &base,
+            active_profile_id(),
+            unread_count,
+            notif_count,
+            window_visible,
+        );
+    }
+}
+
+pub fn remove_current_profile_runtime_badge() {
+    if let Ok(base) = zalo_app::base_data_dir() {
+        zalo_app::profiles::remove_profile_runtime_badge(&base, active_profile_id());
+    }
 }
 
 pub fn create_profile(label: &str) -> Result<zalo_app::profiles::ProfileEntry, String> {
@@ -4191,14 +4228,97 @@ pub fn rename_profile(id: &str, label: &str) -> Result<zalo_app::profiles::Profi
 }
 
 pub fn delete_profile(id: &str) -> Result<(), String> {
-    if id == active_profile_id() {
+    let clean = zalo_app::profiles::sanitize_profile_id(id)
+        .ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    if clean == zalo_app::profiles::DEFAULT_PROFILE_ID {
+        return Err("Không thể xoá hồ sơ mặc định".into());
+    }
+    if clean == active_profile_id() {
         return Err("Không thể xoá hồ sơ đang mở ở cửa sổ hiện tại".into());
     }
-    if crate::system::single_instance::is_profile_running(id) {
-        return Err("Hãy đóng cửa sổ của hồ sơ này trước khi xoá".into());
+    if crate::system::single_instance::is_profile_running(&clean) {
+        let _ = crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Quit,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::system::single_instance::is_profile_running(&clean)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+        if crate::system::single_instance::is_profile_running(&clean) {
+            return Err("Cửa sổ của hồ sơ này chưa đóng kịp — hãy đóng thủ công rồi thử lại".into());
+        }
     }
     let base = zalo_app::base_data_dir()?;
-    zalo_app::profiles::delete_profile(&base, id)
+    zalo_app::profiles::delete_profile(&base, &clean)
+}
+
+pub fn hide_profile_window(id: &str) -> Result<(), String> {
+    let clean = zalo_app::profiles::sanitize_profile_id(id)
+        .ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    let delivered = crate::system::single_instance::send_profile_command(
+        &clean,
+        crate::system::single_instance::InstanceCommand::Hide,
+    )?;
+    if !delivered {
+        return Err("Hồ sơ này hiện chưa chạy".into());
+    }
+    Ok(())
+}
+
+/// Yêu cầu hồ sơ khác đăng nhập lại (Relog):
+/// - Nếu đang chạy & không xoá lịch sử: gửi lệnh `RELOG` trực tiếp tới cửa sổ đó.
+/// - Nếu đang chạy & cần xoá dữ liệu: đóng tiến trình, xoá `profiles/<id>/accounts` + `session.json` rồi mở lại.
+/// - Nếu đang đóng: xoá `session.json` (+ xoá sạch nếu `wipe_data`), rồi khởi chạy cửa sổ QR mới.
+pub fn relog_profile(id: &str, wipe_data: bool) -> Result<(), String> {
+    let clean = zalo_app::profiles::sanitize_profile_id(id)
+        .ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    if clean == active_profile_id() {
+        let _ = crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Relog,
+        );
+        return Ok(());
+    }
+    let running = crate::system::single_instance::is_profile_running(&clean);
+    if running && !wipe_data {
+        let sent = crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Relog,
+        )?;
+        if sent {
+            return Ok(());
+        }
+    }
+    if running {
+        let _ = crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Quit,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while crate::system::single_instance::is_profile_running(&clean)
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(80));
+        }
+        if crate::system::single_instance::is_profile_running(&clean) {
+            return Err("Hồ sơ chưa đóng kịp để xoá dữ liệu đăng nhập lại".into());
+        }
+    }
+    let base = zalo_app::base_data_dir()?;
+    zalo_app::profiles::clear_profile_session_only(&base, &clean)?;
+    if wipe_data {
+        let pdir = zalo_app::profiles::profile_data_dir(&base, &clean);
+        for sub in ["accounts", "thumbs", "rich-cache", "paste"] {
+            let path = pdir.join(sub);
+            if path.exists() {
+                let _ = std::fs::remove_dir_all(path);
+            }
+        }
+    }
+    launch_profile(&clean)
 }
 
 pub fn sync_current_profile_metadata(uid: &str, display_name: &str, avatar_url: &str) {
@@ -4219,10 +4339,26 @@ pub fn clear_current_profile_metadata() {
     }
 }
 
-/// Khởi chạy một cửa sổ Zalo Rust độc lập cho hồ sơ `id` (hoặc nổi cửa sổ lên nếu đang mở).
+/// Khởi chạy một cửa sổ Zalo Rust độc lập cho hồ sơ `id` (hoặc nổi/khôi phục cửa sổ lên nếu đang chạy).
 pub fn launch_profile(id: &str) -> Result<(), String> {
     let clean = zalo_app::profiles::sanitize_profile_id(id)
         .ok_or_else(|| "ID hồ sơ không hợp lệ".to_string())?;
+    if clean == active_profile_id() {
+        let _ = crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Show,
+        );
+        return Ok(());
+    }
+    if matches!(
+        crate::system::single_instance::send_profile_command(
+            &clean,
+            crate::system::single_instance::InstanceCommand::Show,
+        ),
+        Ok(true)
+    ) {
+        return Ok(());
+    }
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--profile").arg(&clean);
@@ -4580,11 +4716,23 @@ pub async fn sync_status() -> Result<Value, String> {
     zalo_app::sync::status(&shared().core.sync)
 }
 
+pub async fn sync_contacts_now() -> Result<Value, String> {
+    shared().core.sync_contacts_and_groups().await
+}
+
 pub async fn sync_start() -> Result<Value, String> {
+    let c = shared().core.clone();
+    tokio::spawn(async move {
+        let _ = c.sync_contacts_and_groups().await;
+    });
     zalo_app::sync::start(&shared().core).await
 }
 
 pub async fn sync_start_full() -> Result<Value, String> {
+    let c = shared().core.clone();
+    tokio::spawn(async move {
+        let _ = c.sync_contacts_and_groups().await;
+    });
     zalo_app::sync::start_full(&shared().core).await
 }
 

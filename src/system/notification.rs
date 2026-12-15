@@ -583,6 +583,72 @@ fn emit_system_event(payload: serde_json::Value) {
     }
 }
 
+/// Hiển thị thông báo hệ thống ngắn khi phiên bị đẩy đăng xuất hoặc hết hạn (click -> mở cửa sổ chính).
+pub fn notify_session_expired(lang: crate::i18n::Lang) {
+    let mut title = crate::i18n::t(lang, "Phiên Zalo đã đăng xuất", "Zalo session signed out").to_string();
+    if zalo_app::profiles::active_profile_id() != zalo_app::profiles::DEFAULT_PROFILE_ID {
+        if let Some(lbl) = ACCOUNT_PREFIX
+            .get()
+            .and_then(|l| l.lock().ok())
+            .filter(|s| !s.is_empty())
+        {
+            title = format!("[{lbl}] {title}");
+        }
+    }
+    let body = crate::i18n::t(
+        lang,
+        "Phiên đăng nhập vừa bị đẩy ra từ điện thoại hoặc hết hạn. Bấm để quét QR lại.",
+        "Your session was signed out remotely or expired. Click to scan QR again.",
+    )
+    .to_string();
+    std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        {
+            if let Ok(handle) = notify_rust::Notification::new()
+                .appname("Zalo Rust")
+                .summary(&title)
+                .body(&body)
+                .action("default", crate::i18n::tr("Đăng nhập lại", "Sign in again"))
+                .show()
+            {
+                handle.wait_for_action(|action: &str| {
+                    if action != "__closed" {
+                        super::tray::request_show_main();
+                    }
+                });
+            }
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(handle) = notify_rust::Notification::new()
+                .app_id(WINDOWS_AUMID)
+                .appname("Zalo Rust")
+                .summary(&title)
+                .body(&body)
+                .show()
+            {
+                let _ = handle.wait_for_response(|resp: &notify_rust::NotificationResponse| {
+                    if matches!(
+                        resp,
+                        notify_rust::NotificationResponse::Default
+                            | notify_rust::NotificationResponse::Action(_)
+                    ) {
+                        super::tray::request_show_main();
+                    }
+                });
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            let _ = notify_rust::Notification::new()
+                .appname("Zalo Rust")
+                .summary(&title)
+                .body(&body)
+                .show();
+        }
+    });
+}
+
 /// ID cố định cho thông báo cuộc gọi đến (Urgency::Critical nổi trên mọi cửa sổ Wayland/X11).
 const INCOMING_CALL_NOTIF_ID: u32 = 0x5A4C_CA11;
 
